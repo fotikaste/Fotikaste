@@ -75,3 +75,6 @@ Ergänzt `Dokumente/GLOSSAR.md` (Fotobox). Je Begriff: Was? · Wozu? · Wo bei u
 | **Anonymisieren** | Personendaten so entfernen, dass niemand mehr erkennbar ist | Löschbegehren nach DSG |
 | **Time Travel (D1)** | Cloudflare kann die Datenbank auf einen früheren Zeitpunkt zurücksetzen | Notfall-Wiederherstellung |
 | **Nameserver** | Sagt dem Internet, wer für eine Domain zuständig ist | beim Registrar auf Cloudflare stellen |
+| **Bekanntgabe ins Ausland** | Fachbegriff im Datenschutzgesetz: Personendaten gehen an eine Firma oder einen Server ausserhalb der Schweiz | Cloudflare, Resend und GitHub sind US-Firmen → muss in der Datenschutzerklärung stehen |
+| **Data Privacy Framework (DPF)** | Abkommen Schweiz/EU–USA: eingetragene US-Firmen gelten als sicher für Personendaten | Cloudflare und GitHub eingetragen (Swiss-U.S.) |
+| **Standardvertragsklauseln** | Mustervertrag mit festen Datenschutzregeln, wenn eine Firma nicht im DPF ist | Resend (im Auftragsbearbeitungsvertrag) |
