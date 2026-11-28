@@ -76,10 +76,10 @@ export async function preiseSeite(env: Env, u: AdminUser, url: URL): Promise<str
   <div><label for="zpv_${id}">Puffertage vorher</label><input id="zpv_${id}" name="puffer_vor" value="${esc(x.buffer_days_before ?? 0)}" inputmode="numeric" required></div>
   <div><label for="zpn_${id}">Puffertage nachher</label><input id="zpn_${id}" name="puffer_nach" value="${esc(x.buffer_days_after ?? 0)}" inputmode="numeric" required></div>
   <div><label for="zs_${id}">Reihenfolge</label><input id="zs_${id}" name="sort" value="${esc(x.sort ?? 0)}" inputmode="numeric"></div>
-  ${cb("sofort", "Sofortbuchung (sonst Anfrage)", x.instant_booking ?? 1)}${cb("abholung", "Selbstabholung erlaubt", x.pickup_allowed ?? 1)}${cb("aktiv", "aktiv", x.active ?? 1)}
+  <input type="hidden" name="sofort" value="${(x.instant_booking ?? 1) ? "on" : ""}">${cb("abholung", "Selbstabholung erlaubt", x.pickup_allowed ?? 1)}${cb("aktiv", "aktiv", x.active ?? 1)}
   <div style="align-self:end"><button>${x.id ? "Speichern" : "Zone anlegen"}</button></div></div></form>`;
   };
-  const inhalt = `<p class="klein">Änderungen gelten sofort für neue Buchungen. Bestehende Buchungen bleiben unverändert. Die öffentlichen Seiten zeigen neue Preise erst nach «Webseite aktualisieren» (unter Inhalte).</p>
+  const inhalt = `<p class="klein">Änderungen gelten sofort für neue Anfragen. Bestehende Buchungen bleiben unverändert. Die öffentlichen Seiten zeigen neue Preise erst nach «Webseite aktualisieren» (unter Inhalte).</p>
 <h2>Pakete</h2>${paketForm}
 <h2>Konditionen</h2><form method="post" action="/admin/preise/konditionen"><div class="felder">${einstellungsFelder("konditionen", werte)}<div style="align-self:end"><button>Speichern</button></div></div></form>
 <h2>Liefergebiete</h2><p class="klein">Eine PLZ passt zuerst über die PLZ-Bereiche, sonst über den Kanton. Ohne passende aktive Zone wird eine Lieferung zur Anfrage. Die Webseite zeigt die Werte der ersten aktiven Zone.</p>

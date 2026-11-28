@@ -22,17 +22,26 @@ async function form(pfad: string, felder: Record<string, string>, email = "inhab
 async function json(pfad: string, body: unknown) {
   return handle(new Request(BASE + pfad, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", Origin: BASE, "CF-Connecting-IP": `10.9.0.${++ip}` } }), await makeEnv());
 }
-/** Direktbuchung (Selbstabholung) anlegen → Buchungs-ID. */
-async function buche(start: string, ende: string, name = "Vera Waltung", email = "verwaltung@example.ch") {
-  const h = await json("/api/buchung/halten", { wahl: { paket: "premium", event: start, start, ende, lieferung: false, stornierbar: false } });
-  expect(h.status).toBe(201);
-  const { halteId } = (await h.json()) as { halteId: string };
-  const r = await json("/api/buchung/abschliessen", { halteId, kontakt: { name, email, telefon: "+41 79 111 11 11", agb: true } });
+/** Anfrage senden (Selbstabholung) → Buchungs-ID. */
+async function anfrage(start: string, ende: string, name = "Vera Waltung", email = "verwaltung@example.ch") {
+  const r = await json("/api/anfrage", { wahl: { paket: "premium", event: start, start, ende, lieferung: false, stornierbar: false }, kontakt: { name, email, telefon: "+41 79 111 11 11", agb: true } });
   expect(r.status).toBe(201);
   const { nummer } = (await r.json()) as { nummer: string };
   return (await (await db()).prepare("SELECT id FROM bookings WHERE number = ?1").bind(nummer).first<{ id: string }>())!.id;
 }
-const belegt = async (von: string, bis: string) => ((await (await handle(new Request(`${BASE}/api/verfuegbarkeit?von=${von}&bis=${bis}`), await makeEnv())).json()) as { belegt: string[] }).belegt;
+async function bestaetige(id: string) {
+  return handle(new Request(`${BASE}/api/admin/buchungen/${id}/bestaetigen`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json", Origin: BASE, "Cf-Access-Jwt-Assertion": await als() } }), await makeEnv());
+}
+/** Anfrage senden und im Admin bestätigen (belegt die Tage) → Buchungs-ID. */
+async function buche(start: string, ende: string, name = "Vera Waltung", email = "verwaltung@example.ch") {
+  const id = await anfrage(start, ende, name, email);
+  expect((await bestaetige(id)).status).toBe(200);
+  return id;
+}
+/** Fest belegte Tage der Fotobox (nur intern sichtbar, seit ADR-035 gibt es keinen öffentlichen Kalender). */
+const belegt = async (von: string, bis: string) => (await (await db()).prepare(
+  "SELECT DISTINCT d.day FROM allocation_days d JOIN allocations a ON a.id = d.allocation_id WHERE d.resource_id = 'fotobox-1' AND d.day BETWEEN ?1 AND ?2 AND a.type != 'hold' ORDER BY d.day",
+).bind(von, bis).all<{ day: string }>()).results.map((x) => x.day);
 const buchung = async (id: string) => (await db()).prepare("SELECT * FROM bookings WHERE id = ?1").bind(id).first<Record<string, unknown>>();
 
 describe("Inhalte der Webseite = Datenbank", () => {
@@ -108,7 +117,7 @@ describe("Buchungen ändern", () => {
     expect((await form(`/admin/buchungen/${id}/position-weg`, { pos: "3" })).status).toBe(303);
     expect((await buchung(id))?.total_rappen).toBe(54000);
     const hist = await (await db()).prepare("SELECT field FROM booking_history WHERE booking_id = ?1 ORDER BY id").bind(id).all<{ field: string }>();
-    expect(hist.results.map((h) => h.field)).toEqual(["status", "position+", "position+", "position−"]);
+    expect(hist.results.map((h) => h.field)).toEqual(["status", "status", "position+", "position+", "position−"]); // Anfrage, Bestätigung, …
   });
 
   it("Kontakt korrigieren und Notiz: Verlauf und Prüfung", async () => {
@@ -126,7 +135,8 @@ describe("Kalender", () => {
   it("Sperre blockiert die Buchung, Konflikt sperrt nichts, Aufheben gibt frei", async () => {
     expect((await form("/admin/kalender/sperren", { von: "2027-11-01", bis: "2027-11-03", art: "block", ressource: "fotobox-1", notiz: "Ferien" })).status).toBe(303);
     expect(await belegt("2027-11-01", "2027-11-05")).toEqual(["2027-11-01", "2027-11-02", "2027-11-03"]);
-    expect((await json("/api/buchung/halten", { wahl: { paket: "premium", event: "2027-11-02", start: "2027-11-02", ende: "2027-11-02", lieferung: false, stornierbar: false } })).status).toBe(409);
+    const gesperrt = await anfrage("2027-11-02", "2027-11-02"); // Anfrage geht durch (verrät nichts) …
+    expect((await bestaetige(gesperrt)).status).toBe(409); // … bestätigen lässt sich ein gesperrter Tag aber nicht
     await buche("2027-11-08", "2027-11-08");
     expect((await form("/admin/kalender/sperren", { von: "2027-11-07", bis: "2027-11-09", art: "maintenance", ressource: "fotobox-1" })).status).toBe(409);
     expect(await belegt("2027-11-07", "2027-11-09")).toEqual(["2027-11-08"]);
@@ -181,14 +191,14 @@ describe("Preise und Einstellungen", () => {
     await form("/admin/einstellungen/finanzen", { print_cost_rappen: "0.15", cost_per_km_rappen: "", hourly_rate_rappen: "" });
   });
 
-  it("neue Zone macht eine Region direkt buchbar; ungültige Kantone abgelehnt", async () => {
+  it("neue Zone berechnet die Fahrt für eine Region; ungültige Kantone abgelehnt", async () => {
     // eigener Testort (erfundene PLZ/Koordinaten, nur Testdatenbank), damit andere Testdateien unberührt bleiben
     await (await db()).prepare("INSERT OR IGNORE INTO postal_codes (plz, ort, kanton, lat, lon) VALUES ('3999', 'Zonentest', 'BE', 46.9, 7.4)").run();
     const z = { name: "Testzone Bern", kantone: "", bereiche: "3999-3999", pauschale_chf: "80", inkl_km: "20", pro_km_chf: "1.50", max_km: "", vorlauf: "7", puffer_vor: "0", puffer_nach: "0", sort: "5", sofort: "on", abholung: "on", aktiv: "on" };
     expect((await form("/admin/preise/zone", { ...z, kantone: "XX", bereiche: "" })).status).toBe(400);
     expect((await form("/admin/preise/zone", z)).status).toBe(303);
-    const a = (await (await json("/api/buchung/angebot", { paket: "essential", event: "2027-12-20", start: "2027-12-20", ende: "2027-12-20", lieferung: true, plz: "3999" })).json()) as { modus: string; positionen: { code: string }[] };
-    expect(a.modus).toBe("direkt");
+    const a = (await (await json("/api/buchung/angebot", { paket: "essential", event: "2027-12-20", start: "2027-12-20", ende: "2027-12-20", lieferung: true, plz: "3999" })).json()) as { preisFix: boolean; positionen: { code: string }[] };
+    expect(a.preisFix).toBe(true);
     expect(a.positionen.map((p) => p.code)).toContain("fahrt");
     const id = (await (await db()).prepare("SELECT id FROM delivery_zones WHERE name = 'Testzone Bern'").first<{ id: number }>())!.id;
     expect((await form(`/admin/preise/zone/${id}`, { ...z, aktiv: "" })).status).toBe(303); // wieder deaktivieren

@@ -1,0 +1,3 @@
+# Seit 2026-11-27 nur noch Anfragen (ADR-035): alte Adressen führen zum Anfrageformular.
+/buchen /anfrage 301
+/verfuegbarkeit /anfrage 301

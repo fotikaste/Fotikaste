@@ -9,7 +9,9 @@ const year = new Date().getFullYear();
     <div class="flex flex-col gap-4 max-w-sm">
       <Logo tagline={false} />
       <p class="text-[#C9C2B6] text-[0.95rem]">Fotobox mit Spiegelreflexkamera und Sofortdruck. Für Hochzeiten, Geburtstage und Firmenanlässe in der Ostschweiz und in Zürich.</p>
-      <p class="text-sm text-[#C9C2B6]">Kontaktdaten folgen.</p>
+      {brand.contact.email || brand.contact.phone
+        ? <p class="text-sm text-[#C9C2B6]">{brand.contact.email && <a href={`mailto:${brand.contact.email}`} class="hover:text-white">{brand.contact.email}</a>}{brand.contact.email && brand.contact.phone && <br />}{brand.contact.phone && <a href={`tel:${brand.contact.phone.replace(/\s+/g, "")}`} class="hover:text-white">{brand.contact.phone}</a>}</p>
+        : <p class="text-sm text-[#C9C2B6]">Kontaktdaten folgen.</p>}
     </div>
     <nav aria-label="Fotobox"><h2 class="font-sans text-xs tracking-[0.2em] uppercase text-[#CDB284] mb-4 font-semibold">Fotobox</h2>
       <ul class="flex flex-col gap-2 text-[0.95rem]">{mainNav.map((i) => <li><a href={i.href} class="hover:text-white">{i.label}</a></li>)}</ul></nav>

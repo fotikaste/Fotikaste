@@ -1,7 +1,6 @@
-/** Öffentliche Routen: Verfügbarkeit, Buchung, Kundenportal. Alle mit Anfragebegrenzung, schreibende mit Herkunftsprüfung (zentral in index.ts). */
+/** Öffentliche Routen: Richtpreis, Anfrage, Kundenportal. Alle mit Anfragebegrenzung, schreibende mit Herkunftsprüfung (zentral in index.ts). */
 import type { Env } from "../env";
-import { berechneAngebot, gibHoldFrei, halte, istFehler, kalender, leseWahl, schliesseAb, type Angebot, type Fehler } from "../lib/buchung";
-import { istTag, tageZwischen } from "../lib/datum";
+import { berechneAngebot, istFehler, leseWahl, stelleAnfrage, type Angebot, type Fehler } from "../lib/buchung";
 import { fehler, json } from "../lib/http";
 import { clientIp } from "../lib/id";
 import { buchungenVon, fordereLink, kundenFoto, loeseEin, meldeAb, SITZUNG_SEK, sitzungsCookie, verlangeKunde } from "../lib/kunde";
@@ -27,65 +26,35 @@ async function limit(env: Env, request: Request, name: string, max: number, fens
   return r.erlaubt ? null : fehler(429, "zu_viele", "Zu viele Anfragen. Bitte später erneut versuchen.");
 }
 
-/** Für den Browser: Angebot ohne interne Belegungsdetails. */
-function oeffentlich(a: Angebot) {
-  const { belegung: _, ...rest } = a;
-  return rest;
+/** Für den Browser: nur der Richtpreis – nichts über Verfügbarkeit oder interne Hinweise. */
+function richtpreis(a: Angebot) {
+  return { paketName: a.paketName, positionen: a.positionen, total_rappen: a.total_rappen, preisFix: a.preisFix, km: a.km, ort: a.ort, stornoBis: a.stornoBis };
 }
 
 export async function oeffentlicheRoute(request: Request, env: Env, pfad: string): Promise<Response | null> {
   const m = request.method;
   const origin = new URL(request.url).origin;
 
-  if (pfad === "/api/verfuegbarkeit" && m === "GET") {
-    const zu = await limit(env, request, "kalender", 300, 3600);
-    if (zu) return zu;
-    const q = new URL(request.url).searchParams;
-    const von = q.get("von");
-    const bis = q.get("bis");
-    if (!istTag(von) || !istTag(bis) || tageZwischen(von, bis) < 0 || tageZwischen(von, bis) > 93) return fehler(400, "zeitraum", "Ungültiger Zeitraum (höchstens 93 Tage).");
-    return json(await kalender(env, von, bis));
-  }
-
+  // Richtpreis für das Anfrageformular (rechnet nur, schreibt nichts, verrät keine Verfügbarkeit)
   if (pfad === "/api/buchung/angebot" && m === "POST") {
     const zu = await limit(env, request, "angebot", 120, 3600);
     if (zu) return zu;
     const wahl = leseWahl(await body(request));
     if (istFehler(wahl)) return antwortFehler(wahl);
     const a = await berechneAngebot(env, wahl);
-    return istFehler(a) ? antwortFehler(a) : json(oeffentlich(a));
+    return istFehler(a) ? antwortFehler(a) : json(richtpreis(a));
   }
 
-  if (pfad === "/api/buchung/halten" && m === "POST") {
-    const zu = await limit(env, request, "halten", 10, 3600);
+  if (pfad === "/api/anfrage" && m === "POST") {
+    const zu = await limit(env, request, "anfrage", 10, 3600);
     if (zu) return zu;
     const b = await body(request);
     if (!(await menschGeprueft(request, env, b?.turnstile))) return fehler(403, "turnstile", "Die Sicherheitsprüfung ist fehlgeschlagen. Bitte erneut versuchen.");
-    const wahl = leseWahl(b?.wahl);
-    if (istFehler(wahl)) return antwortFehler(wahl);
-    const a = await berechneAngebot(env, wahl);
-    if (istFehler(a)) return antwortFehler(a);
-    const h = await halte(env, a);
-    return istFehler(h) ? antwortFehler(h) : json({ halteId: h.id, gueltigBis: h.gueltigBis, angebot: oeffentlich(a) }, 201);
-  }
-
-  if (pfad === "/api/buchung/freigeben" && m === "POST") {
-    const b = await body(request);
-    if (typeof b?.halteId === "string" && /^[0-9a-f]{32}$/.test(b.halteId)) await gibHoldFrei(env, b.halteId);
-    return json({ ok: true });
-  }
-
-  if (pfad === "/api/buchung/abschliessen" && m === "POST") {
-    const zu = await limit(env, request, "abschluss", 10, 3600);
-    if (zu) return zu;
-    const b = await body(request);
-    if (typeof b?.halteId !== "string" || !/^[0-9a-f]{32}$/.test(b.halteId)) return fehler(400, "halte_id", "Ungültige Reservierung.");
-    const r = await schliesseAb(env, b.halteId, b.kontakt, origin);
+    const r = await stelleAnfrage(env, b?.wahl, b?.kontakt, origin);
     if (istFehler(r)) return antwortFehler(r);
     await versendeAusstehende(env);
-    return json({ nummer: r.nummer, status: r.status }, 201);
+    return json({ nummer: r.nummer }, 201);
   }
-
   if (pfad === "/api/konto/link" && m === "POST") {
     const b = await body(request);
     const email = typeof b?.email === "string" ? b.email.trim().toLowerCase().slice(0, 254) : "";

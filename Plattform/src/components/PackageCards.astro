@@ -18,7 +18,7 @@ const chf = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency", c
       <ul class="mt-5 pt-5 border-t border-line flex flex-col gap-2 text-[0.95rem] text-muted flex-1">
         {p.features.map((f) => <li class="flex gap-2"><span class="text-gold" aria-hidden="true">—</span>{f}</li>)}
       </ul>
-      <a href="/verfuegbarkeit" class="mt-6 self-start font-semibold link-underline">Datum prüfen</a>
+      <a href={`/anfrage?paket=${p.slug}`} class="mt-6 self-start font-semibold link-underline">Anfragen</a>
     </article>
   ))}
 </div>

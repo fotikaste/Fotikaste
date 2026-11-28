@@ -1,7 +1,9 @@
 /**
- * Buchungsablauf (Phase 3): Angebot prüfen → Termin halten (15 Min.) → verbindlich abschliessen.
- * Preise werden ausschliesslich hier berechnet. Doppelbuchungen verhindert die Datenbank selbst:
- * `allocation_days` hat UNIQUE(resource_id, day, slot), alle Schritte laufen als atomarer batch().
+ * Anfrageablauf (seit 2026-11-27, ADR-035): Kunden senden nur eine Anfrage mit unverbindlichem Richtpreis.
+ * Die Verfügbarkeit bleibt öffentlich unsichtbar; eine Anfrage belegt keinen Tag. Erst die Bestätigung im Admin
+ * belegt die Tage fest. Doppelbuchungen verhindert die Datenbank selbst: `allocation_days` hat
+ * UNIQUE(resource_id, day, slot), die Bestätigung läuft als atomarer batch().
+ * Preise werden ausschliesslich hier berechnet.
  */
 import type { Env } from "../env";
 import { brand } from "../../src/config/brand";
@@ -31,7 +33,7 @@ export interface Angebot {
   positionen: Position[];
   total_rappen: number;
   preisFix: boolean;
-  modus: "direkt" | "anfrage";
+  /** Interner Hinweis für den Inhaber (z. B. kurzfristig, ausserhalb Liefergebiet). Nie an Kunden. */
   grund: string | null;
   zoneId: number | null;
   km: number | null;
@@ -96,7 +98,6 @@ export async function berechneAngebot(env: Env, wahl: Wahl, jetzt = new Date()):
   const extra = zusatztage(mietTage, inbegriffen);
   if (extra > 0) positionen.push(position("zusatztag", `Zusätzlicher Miettag (über ${inbegriffen} Tage)`, extra, zahl(s, "booking_extra_day_rappen", 4500)));
 
-  let modus: Angebot["modus"] = "direkt";
   let grund: string | null = null;
   let preisFix = true;
   let zone: Zone | null = null;
@@ -112,16 +113,14 @@ export async function berechneAngebot(env: Env, wahl: Wahl, jetzt = new Date()):
     if (ziel && herkunft) km = geschaetzteKm(luftlinieKm(herkunft, ziel), zahl(s, "delivery_detour_factor", 1.3));
     if (zone && zone.max_km !== null && km !== null && km > zone.max_km) zone = null;
     if (!zone || km === null) {
-      modus = "anfrage";
       preisFix = false;
-      grund = !ziel ? "Postleitzahl nicht im Verzeichnis – Fahrtkosten werden bestätigt" : "ausserhalb des Liefergebiets – Fahrtkosten werden bestätigt";
+      grund = !ziel ? "Postleitzahl nicht im Verzeichnis – Fahrtkosten offen" : "ausserhalb des Liefergebiets – Fahrtkosten offen";
     } else {
       positionen.push(position("fahrt", `Lieferung und Abholung (${km} km ab ${herkunft!.plz} ${herkunft!.ort}, geschätzt)`, 1, fahrtRappen(km, zone)));
       minVorlauf = zone.min_lead_days;
-      if (!zone.instant_booking) [modus, grund] = ["anfrage", "für dieses Liefergebiet nur auf Anfrage"];
     }
   }
-  if (modus === "direkt" && vorlauf < minVorlauf) [modus, grund] = ["anfrage", `kurzfristig (weniger als ${minVorlauf} Tage im Voraus)`];
+  if (!grund && vorlauf < minVorlauf) grund = `kurzfristig (weniger als ${minVorlauf} Tage im Voraus)`;
 
   let stornoBis: string | null = null;
   if (wahl.stornierbar) {
@@ -131,17 +130,47 @@ export async function berechneAngebot(env: Env, wahl: Wahl, jetzt = new Date()):
     positionen.push(position("storno", `Option «stornierbar» (kostenlose Absage bis ${datumCh(stornoBis)})`, 1, zahl(s, "flex_cancel_rappen", 2000)));
   }
 
-  // Belegung: Fotobox jeden Miettag (+ Puffer laut Zone), Lieferung am Liefer- und Abholtag.
-  const vor = zone?.buffer_days_before ?? 0;
-  const nach = zone?.buffer_days_after ?? 0;
-  const belegung: Belegung[] = tageVonBis(plusTage(start, -vor), plusTage(ende, nach)).map((day) => ({ resource_id: "fotobox-1", day }));
-  if (wahl.lieferung) for (const day of new Set([start, ende])) belegung.push({ resource_id: "lieferung", day });
+  const belegung = belegungVon(start, ende, wahl.lieferung, zone?.buffer_days_before ?? 0, zone?.buffer_days_after ?? 0);
   const belegteTage = await belegt(env, belegung, jetzt);
 
   return {
-    wahl, paketName: paket.name, positionen, total_rappen: summe(positionen), preisFix, modus, grund,
+    wahl, paketName: paket.name, positionen, total_rappen: summe(positionen), preisFix, grund,
     zoneId: zone?.id ?? null, km, ort, stornoBis, belegung, frei: belegteTage.length === 0, belegteTage,
   };
+}
+
+/** Belegung: Fotobox jeden Miettag (+ Puffer laut Zone), Lieferung am Liefer- und Abholtag. */
+export function belegungVon(start: string, ende: string, lieferung: boolean, vor: number, nach: number): Belegung[] {
+  const belegung: Belegung[] = tageVonBis(plusTage(start, -vor), plusTage(ende, nach)).map((day) => ({ resource_id: "fotobox-1", day }));
+  if (lieferung) for (const day of new Set([start, ende])) belegung.push({ resource_id: "lieferung", day });
+  return belegung;
+}
+
+/** Belegung einer gespeicherten Buchung (Puffer aus ihrer Lieferzone). */
+export async function belegungDerBuchung(env: Env, b: { start_day: string; end_day: string; delivery: number; zone_id: number | null }): Promise<Belegung[]> {
+  const z = b.zone_id ? await env.DB.prepare("SELECT buffer_days_before, buffer_days_after FROM delivery_zones WHERE id = ?1").bind(b.zone_id).first<{ buffer_days_before: number; buffer_days_after: number }>() : null;
+  return belegungVon(b.start_day, b.end_day, Boolean(b.delivery), z?.buffer_days_before ?? 0, z?.buffer_days_after ?? 0);
+}
+
+/** Freien Slot je Ressource und Tag wählen (bei Kapazität 1 immer Slot 1). null = ein Tag ist voll. */
+export async function waehleSlots(env: Env, belegung: Belegung[], ohneAllocation: string | null = null, jetzt = new Date()): Promise<number[] | null> {
+  const res = await env.DB.prepare("SELECT id, capacity FROM resources WHERE active = 1").all<{ id: string; capacity: number }>();
+  const kapazitaet = new Map(res.results.map((r) => [r.id, r.capacity]));
+  const slots: number[] = [];
+  for (const b of belegung) {
+    const kap = kapazitaet.get(b.resource_id) ?? 1;
+    if (kap === 1) {
+      slots.push(1);
+      continue;
+    }
+    const r = await env.DB.prepare("SELECT d.slot FROM allocation_days d JOIN allocations a ON a.id = d.allocation_id WHERE d.resource_id = ?1 AND d.day = ?2 AND NOT (a.type = 'hold' AND a.expires_at <= ?3) AND a.id != ?4")
+      .bind(b.resource_id, b.day, iso(jetzt), ohneAllocation ?? "").all<{ slot: number }>();
+    const besetzt = new Set(r.results.map((x) => x.slot));
+    const frei = Array.from({ length: kap }, (_, i) => i + 1).find((x) => !besetzt.has(x));
+    if (frei === undefined) return null;
+    slots.push(frei);
+  }
+  return slots;
 }
 
 /** Welche der gewünschten Tage sind schon voll? (abgelaufene Holds zählen nicht) */
@@ -156,59 +185,6 @@ async function belegt(env: Env, belegung: Belegung[], jetzt: Date): Promise<stri
     .all<{ resource_id: string; day: string; n: number; capacity: number }>();
   const voll = new Set(r.results.filter((x) => x.n >= x.capacity).map((x) => `${x.resource_id}|${x.day}`));
   return [...new Set(belegung.filter((b) => voll.has(`${b.resource_id}|${b.day}`)).map((b) => b.day))].sort();
-}
-
-/** Belegte Tage der Fotobox in einem Zeitraum (für den öffentlichen Kalender, ohne Personendaten). */
-export async function kalender(env: Env, von: string, bis: string, jetzt = new Date()) {
-  const r = await env.DB.prepare(
-    `SELECT DISTINCT d.day FROM allocation_days d JOIN allocations a ON a.id = d.allocation_id JOIN resources r ON r.id = d.resource_id
-     WHERE r.type = 'device' AND d.day >= ?1 AND d.day <= ?2 AND NOT (a.type = 'hold' AND a.expires_at <= ?3) ORDER BY d.day`,
-  ).bind(von, bis, iso(jetzt)).all<{ day: string }>();
-  const s = await einstellungen(env);
-  return { belegt: r.results.map((x) => x.day), heute: heuteZurich(jetzt), vorlaufTage: zahl(s, "booking_min_lead_days", 7) };
-}
-
-/**
- * Termin halten: alle Tage in EINEM batch(). Ist irgendein Tag schon belegt, verletzt das UNIQUE
- * und der ganze batch wird zurückgerollt → kein halber Hold, keine Doppelbuchung.
- */
-export async function halte(env: Env, angebot: Angebot, jetzt = new Date()): Promise<{ id: string; gueltigBis: string } | Fehler> {
-  if (!angebot.frei) return f(409, "belegt", "Dieser Termin ist leider nicht mehr frei.");
-  const s = await einstellungen(env);
-  const id = zufallsId();
-  const gueltigBis = iso(new Date(jetzt.getTime() + zahl(s, "booking_hold_minutes", 15) * 60_000));
-  // Slot je Ressource und Tag: der kleinste freie (bei Kapazität 1 immer Slot 1). Kommt jemand zuvor, schlägt UNIQUE an.
-  const res = await env.DB.prepare("SELECT id, capacity FROM resources WHERE active = 1").all<{ id: string; capacity: number }>();
-  const kapazitaet = new Map(res.results.map((r) => [r.id, r.capacity]));
-  const slots: number[] = [];
-  for (const b of angebot.belegung) {
-    const kap = kapazitaet.get(b.resource_id) ?? 1;
-    if (kap === 1) {
-      slots.push(1);
-      continue;
-    }
-    const r = await env.DB.prepare("SELECT d.slot FROM allocation_days d JOIN allocations a ON a.id = d.allocation_id WHERE d.resource_id = ?1 AND d.day = ?2 AND NOT (a.type = 'hold' AND a.expires_at <= ?3)")
-      .bind(b.resource_id, b.day, iso(jetzt)).all<{ slot: number }>();
-    const besetzt = new Set(r.results.map((x) => x.slot));
-    const frei = Array.from({ length: kap }, (_, i) => i + 1).find((x) => !besetzt.has(x));
-    if (frei === undefined) return f(409, "belegt", "Dieser Termin ist leider nicht mehr frei.");
-    slots.push(frei);
-  }
-  try {
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM allocations WHERE type = 'hold' AND expires_at <= ?1").bind(iso(jetzt)),
-      env.DB.prepare("INSERT INTO allocations (id, type, request, expires_at) VALUES (?1, 'hold', ?2, ?3)").bind(id, JSON.stringify(angebot), gueltigBis),
-      ...angebot.belegung.map((b, i) => env.DB.prepare("INSERT INTO allocation_days (allocation_id, resource_id, day, slot) VALUES (?1, ?2, ?3, ?4)").bind(id, b.resource_id, b.day, slots[i])),
-    ]);
-  } catch (e) {
-    if (String(e).includes("UNIQUE")) return f(409, "belegt", "Dieser Termin wurde gerade von jemand anderem reserviert.");
-    throw e;
-  }
-  return { id, gueltigBis };
-}
-
-export async function gibHoldFrei(env: Env, id: string) {
-  await env.DB.prepare("DELETE FROM allocations WHERE id = ?1 AND type = 'hold'").bind(id).run();
 }
 
 export interface Kontakt {
@@ -241,28 +217,34 @@ export function leseKontakt(x: unknown, lieferung: boolean): Kontakt | Fehler {
 /** Zahlung: immer persönlich vereinbart (Entscheid Inhaber 2026-11-26) – keine Zahlungsfunktion, keine Bankdaten, keine Erinnerungen. */
 export const ZAHLUNG_TEXT = "Online wird nichts bezahlt. Wir melden uns persönlich bei Ihnen, um die Zahlung zu vereinbaren.";
 
-function mailtext(name: string, nummer: string, status: "confirmed" | "request", a: Angebot, k: Kontakt, origin: string): string {
+const STORNO_TEXT = (stornoBis: string | null) =>
+  stornoBis
+    ? `Option «stornierbar»: kostenlose Absage bis ${datumCh(stornoBis)}, danach ist der ganze Mietpreis geschuldet.`
+    : "Ohne Option «stornierbar» kostet eine Absage bis 28 Tage vor dem Anlass 50 % des Mietpreises, danach den ganzen Mietpreis (siehe AGB).";
+
+/** Eingangsbestätigung an den Kunden: sagt bewusst nichts über die Verfügbarkeit. */
+function anfrageText(nummer: string, a: Angebot, k: Kontakt, origin: string): string {
   const w = a.wahl;
   const zeilen = a.positionen.map((p) => `- ${p.qty > 1 ? `${p.qty} × ` : ""}${p.text}: ${chf(p.total_rappen)}`).join("\n");
   return [
-    `Guten Tag ${name}`,
+    `Guten Tag ${k.name}`,
     "",
-    status === "confirmed"
-      ? `Vielen Dank für Ihre Buchung ${nummer}. Sie ist verbindlich bestätigt.`
-      : `Vielen Dank für Ihre Anfrage ${nummer}. Wir prüfen sie und melden uns so rasch wie möglich (Grund: ${a.grund}). Der Termin ist bis dahin für Sie reserviert.`,
+    `Vielen Dank für Ihre Anfrage ${nummer}. Wir prüfen sie und melden uns so schnell wie möglich bei Ihnen.`,
+    "Verbindlich wird die Miete erst mit unserer Bestätigung. Bis dahin entstehen Ihnen keine Kosten.",
     "",
+    "Ihre Angaben:",
     `Eventtag: ${datumCh(w.event)}`,
     `Miete: ${datumCh(w.start)} bis ${datumCh(w.ende)}`,
-    w.lieferung ? `Lieferung an: ${k.strasse}, ${w.plz} ${a.ort ?? ""}`.trim() : `Selbstabholung (Ort und Zeit vereinbaren wir mit Ihnen)`,
+    w.lieferung ? `Lieferung an: ${k.strasse}, ${w.plz} ${a.ort ?? ""}`.trim() : "Selbstabholung (Ort und Zeit vereinbaren wir mit Ihnen)",
     "",
-    "Positionen:",
+    "Unverbindlicher Richtpreis:",
     zeilen,
-    `Total: ${chf(a.total_rappen)}${a.preisFix ? "" : " (ohne Fahrtkosten – folgen mit der Bestätigung)"}`,
+    `Total: ${chf(a.total_rappen)}${a.preisFix ? "" : " (ohne Fahrtkosten – nennen wir Ihnen in unserer Antwort)"}`,
     "",
     ZAHLUNG_TEXT,
-    `Storno: ${a.stornoBis ? `kostenlose Absage bis ${datumCh(a.stornoBis)}, danach ist der ganze Mietpreis geschuldet.` : "ohne Option «stornierbar» – eine Absage kostet bis 28 Tage vor dem Anlass 50 % des Mietpreises, danach den ganzen Mietpreis (siehe AGB)."}`,
+    `Nach der Bestätigung gilt: ${STORNO_TEXT(a.stornoBis)}`,
     "",
-    `Ihre Buchungen sehen Sie im Kundenkonto: ${origin}/konto`,
+    `Ihre Anfragen sehen Sie im Kundenkonto: ${origin}/konto`,
     "",
     "Freundliche Grüsse",
     brand.name,
@@ -270,54 +252,63 @@ function mailtext(name: string, nummer: string, status: "confirmed" | "request",
 }
 
 /**
- * Hold in Buchung umwandeln – atomar. Jede Anweisung prüft selbst, ob der Hold noch gültig ist (bzw. die Buchung entstand).
- * Läuft der Hold ab oder wird er doppelt abgeschlossen, passiert nichts.
+ * Anfrage speichern (Status «request»). Belegt KEINEN Tag und verrät nichts über die Verfügbarkeit:
+ * Die Antwort ist für freie und belegte Termine gleich. Interne Hinweise (kurzfristig, Kalender belegt …) sieht nur der Inhaber.
  */
-export async function schliesseAb(env: Env, holdId: string, rohKontakt: unknown, origin: string, jetzt = new Date()): Promise<{ id: string; nummer: string; status: string } | Fehler> {
-  const hold = await env.DB.prepare("SELECT request FROM allocations WHERE id = ?1 AND type = 'hold' AND expires_at > ?2").bind(holdId, iso(jetzt)).first<{ request: string }>();
-  if (!hold) return f(409, "abgelaufen", "Die Reservierung ist abgelaufen. Bitte den Termin erneut prüfen.");
-  const a = JSON.parse(hold.request) as Angebot;
-  const k = leseKontakt(rohKontakt, a.wahl.lieferung);
+export async function stelleAnfrage(env: Env, rohWahl: unknown, rohKontakt: unknown, origin: string, jetzt = new Date()): Promise<{ id: string; nummer: string } | Fehler> {
+  const wahl = leseWahl(rohWahl);
+  if (istFehler(wahl)) return wahl;
+  const a = await berechneAngebot(env, wahl, jetzt);
+  if (istFehler(a)) return a;
+  const k = leseKontakt(rohKontakt, wahl.lieferung);
   if (istFehler(k)) return k;
   const s = await einstellungen(env);
-  const status = a.modus === "direkt" ? "confirmed" : "request";
+  const hinweis = [a.grund, a.frei ? null : `Kalender belegt am ${a.belegteTage.map(datumCh).join(", ")}`].filter(Boolean).join(" · ") || null;
   const id = zufallsId();
   const jahr = heuteZurich(jetzt).slice(0, 4);
-  const HOLD_OK = "EXISTS (SELECT 1 FROM allocations WHERE id = ?98 AND type = 'hold' AND expires_at > ?99)";
-  const BUCHUNG_OK = "EXISTS (SELECT 1 FROM allocations WHERE id = ?98 AND booking_id = ?97) AND ?99 IS NOT NULL";
-  // ?97/?98/?99 = feste Parameter am Ende jeder Anweisung (D1 verlangt, dass der höchste Index ?99 in jeder Anweisung vorkommt)
-  const mit = (sql: string, params: unknown[], bed: string) => env.DB.prepare(`${sql} WHERE ${bed}`).bind(...params, ...Array(96 - params.length).fill(null), id, holdId, iso(jetzt));
-  const w = a.wahl;
-
-  const stmts: D1PreparedStatement[] = [
-    mit("INSERT OR IGNORE INTO customers (id, email, name) SELECT ?1, ?2, ?3", [zufallsId(), k.email, k.name], HOLD_OK),
-    mit(
+  const w = wahl;
+  const stmts = () => [
+    env.DB.prepare("INSERT OR IGNORE INTO customers (id, email, name) VALUES (?1, ?2, ?3)").bind(zufallsId(), k.email, k.name),
+    env.DB.prepare(
       `INSERT INTO bookings (id, number, status, customer_id, contact_name, contact_company, contact_phone, contact_email, package_slug,
         event_day, start_day, end_day, delivery, street, plz, city, zone_id, km_estimated, guests, flex_cancel, flex_cancel_until, message,
         total_rappen, price_final, reason, terms_version)
-       SELECT ?97, 'FK-' || ?1 || '-' || printf('%04d', (SELECT COUNT(*) FROM bookings WHERE number LIKE 'FK-' || ?1 || '-%') + 1), ?2,
+       SELECT ?1, 'FK-' || ?2 || '-' || printf('%04d', (SELECT COUNT(*) FROM bookings WHERE number LIKE 'FK-' || ?2 || '-%') + 1), 'request',
         (SELECT id FROM customers WHERE email = ?3), ?4, ?5, ?6, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24`,
-      [jahr, status, k.email, k.name, k.firma, k.telefon, w.paket, w.event, w.start, w.ende, w.lieferung ? 1 : 0, k.strasse, w.plz, a.ort,
-        a.zoneId, a.km, k.gaeste, a.stornoBis ? 1 : 0, a.stornoBis, k.nachricht, a.total_rappen, a.preisFix ? 1 : 0, a.grund, String(s.terms_version ?? "")],
-      HOLD_OK,
-    ),
-    env.DB.prepare("UPDATE allocations SET type = 'booking', booking_id = ?1, expires_at = NULL, request = NULL WHERE id = ?2 AND type = 'hold' AND expires_at > ?3 AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)")
-      .bind(id, holdId, iso(jetzt)),
-    ...a.positionen.map((p, i) => mit("INSERT INTO booking_items (booking_id, pos, code, text, qty, unit_rappen, total_rappen) SELECT ?97, ?1, ?2, ?3, ?4, ?5, ?6", [i + 1, p.code, p.text, p.qty, p.unit_rappen, p.total_rappen], BUCHUNG_OK)),
-    mit("INSERT INTO booking_history (booking_id, actor, field, new_value) SELECT ?97, 'kunde', 'status', ?1", [status], BUCHUNG_OK),
+    ).bind(id, jahr, k.email, k.name, k.firma, k.telefon, w.paket, w.event, w.start, w.ende, w.lieferung ? 1 : 0, k.strasse, w.plz, a.ort,
+      a.zoneId, a.km, k.gaeste, a.stornoBis ? 1 : 0, a.stornoBis, k.nachricht, a.total_rappen, a.preisFix ? 1 : 0, hinweis, String(s.terms_version ?? "")),
+    ...a.positionen.map((p, i) => env.DB.prepare("INSERT INTO booking_items (booking_id, pos, code, text, qty, unit_rappen, total_rappen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+      .bind(id, i + 1, p.code, p.text, p.qty, p.unit_rappen, p.total_rappen)),
+    env.DB.prepare("INSERT INTO booking_history (booking_id, actor, field, new_value) VALUES (?1, 'kunde', 'status', 'request')").bind(id),
   ];
-  await env.DB.batch(stmts);
-  const b = await env.DB.prepare("SELECT number, status FROM bookings WHERE id = ?1").bind(id).first<{ number: string; status: string }>();
-  if (!b) return f(409, "abgelaufen", "Die Reservierung ist abgelaufen oder wurde bereits abgeschlossen.");
+  // Zwei gleichzeitige Anfragen könnten dieselbe Nummer erhalten → UNIQUE schlägt an, der ganze batch wird zurückgerollt, neuer Versuch.
+  for (let versuch = 1; ; versuch++) {
+    try {
+      await env.DB.batch(stmts());
+      break;
+    } catch (e) {
+      if (!String(e).includes("UNIQUE") || versuch >= 3) throw e;
+    }
+  }
+  const b = await env.DB.prepare("SELECT number FROM bookings WHERE id = ?1").bind(id).first<{ number: string }>();
+  const nummer = b!.number;
 
-  // Mails über die Outbox (dedupe_key verhindert Duplikate)
-  const mails: Mail[] = [
-    { dedupeKey: `buchung:${id}:eingang`, to: k.email, subject: `${status === "confirmed" ? "Buchungsbestätigung" : "Ihre Anfrage"} ${b.number} – ${brand.name}`, text: mailtext(k.name, b.number, status, a, k, origin) },
-  ];
+  const mails: Mail[] = [{ dedupeKey: `buchung:${id}:eingang`, to: k.email, subject: `Ihre Anfrage ${nummer} – ${brand.name}`, text: anfrageText(nummer, a, k, origin) }];
   const inhaber = await env.DB.prepare("SELECT email FROM admin_users WHERE role = 'owner' AND active = 1").all<{ email: string }>();
   for (const o of inhaber.results) {
-    mails.push({ dedupeKey: `buchung:${id}:inhaber:${o.email}`, to: o.email, subject: `${status === "confirmed" ? "Neue Buchung" : "Neue Anfrage"} ${b.number} (${datumCh(w.event)})`, text: `${status === "confirmed" ? "Neue Direktbuchung" : `Neue Anfrage (${a.grund})`}: ${b.number}\nKunde: ${k.name}${k.firma ? `, ${k.firma}` : ""}\nEvent: ${datumCh(w.event)}\nTotal: ${chf(a.total_rappen)}\n\nDetails: ${origin}/admin` });
+    mails.push({
+      dedupeKey: `buchung:${id}:inhaber:${o.email}`, to: o.email, subject: `Neue Anfrage ${nummer} (${datumCh(w.event)})`,
+      text: [
+        `Neue Anfrage ${nummer}`,
+        `Kunde: ${k.name}${k.firma ? `, ${k.firma}` : ""} · ${k.telefon} · ${k.email}`,
+        `Event: ${datumCh(w.event)} (Miete ${datumCh(w.start)}–${datumCh(w.ende)}), ${w.lieferung ? `Lieferung ${w.plz} ${a.ort ?? ""}`.trim() : "Selbstabholung"}`,
+        `Richtpreis: ${chf(a.total_rappen)}${a.preisFix ? "" : " + Fahrtkosten offen"}`,
+        hinweis ? `Hinweis: ${hinweis}` : "Hinweis: keiner – der Termin ist laut Kalender frei.",
+        "",
+        `Bitte rasch beantworten: ${origin}/admin/buchungen/${id}`,
+      ].join("\n"),
+    });
   }
   await env.DB.batch(mails.map((m) => mailEinreihen(env, m)));
-  return { id, nummer: b.number, status: b.status };
+  return { id, nummer };
 }

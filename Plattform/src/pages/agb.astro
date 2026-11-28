@@ -7,13 +7,12 @@ const d = terms.delivery;
 ---
 <ContentLayout path="/agb" eyebrow="Rechtliches" heading="Allgemeine Geschäftsbedingungen" description={`Bedingungen für die Miete einer Fotobox bei ${brand.name}: Buchung, Preise, Zahlung, Stornierung, Lieferung, Haftung und Online-Galerie.`}>
   <div class="rechtstext">
-    <p class="placeholder-tag">ENTWURF – nicht rechtlich geprüft</p>
 
     <h2>1. Geltung</h2>
     <p>Diese Bedingungen gelten für die Miete einer Fotobox von {brand.name} (nachfolgend «wir») durch Kundinnen und Kunden (nachfolgend «Sie»). Abweichungen gelten nur, wenn wir sie schriftlich bestätigen (E-Mail genügt).</p>
 
-    <h2>2. Buchung</h2>
-    <p>Mit «Verbindlich buchen» schliessen Sie einen verbindlichen Mietvertrag ab, sobald wir die Buchung per E-Mail bestätigen. Bei einer Anfrage (z. B. kurzfristig oder ausserhalb des Liefergebiets) entsteht der Vertrag erst mit unserer Bestätigung; bis dahin ist der Termin für Sie reserviert. Lehnen wir eine Anfrage ab, entstehen Ihnen keine Kosten.</p>
+    <h2>2. Anfrage und Vertragsabschluss</h2>
+    <p>Über das Anfrageformular senden Sie uns eine unverbindliche Anfrage. Der dort angezeigte Preis ist ein Richtpreis. Der Mietvertrag entsteht erst, wenn wir Ihre Anfrage per E-Mail bestätigen; massgebend sind die Angaben und der Preis in dieser Bestätigung. Eine Anfrage reserviert noch keinen Termin. Können wir eine Anfrage nicht annehmen, teilen wir Ihnen das mit; es entstehen Ihnen keine Kosten.</p>
 
     <h2>3. Preise</h2>
     <p>Es gelten die Preise zum Zeitpunkt der Buchung in Schweizer Franken: {packages.map((p, i) => <>{i > 0 && ", "}{p.name} {chf(p.priceChf)}</>)}. Die Miete gilt für bis zu {terms.includedDays} Tage; jeder weitere Tag kostet {chf(terms.extraDayChf)}. Lieferung und Abholung kosten zusammen {chf(d.baseChf)} bis {d.includedKm} km ab {d.origin}, darüber {chf(d.perKmChf)} pro km (einfache Strecke). Die geschätzte Distanz wird bei der Buchung angezeigt; massgebend ist der Betrag in der Bestätigung.
@@ -40,6 +39,6 @@ const d = terms.delivery;
 
     <h2>10. Recht und Gerichtsstand</h2>
     <p>Es gilt Schweizer Recht. Gerichtsstand ist der Sitz des Inhabers, soweit das Gesetz nichts anderes zwingend vorsieht.</p>
-    <p class="klein">Version: ENTWURF-2026-11</p>
+    <p class="klein">Version: 2026-11-27</p>
   </div>
 </ContentLayout>

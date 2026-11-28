@@ -21,17 +21,11 @@ test("Admin-Seiten: laden, Navigation, barrierefrei, kein Überlauf", async ({ p
 });
 
 test("Buchung im Admin: suchen, öffnen, Notiz speichern", async ({ page, request }, info) => {
-  // Testbuchung über die API (zufälliger freier Tag, Selbstabholung)
-  const heute = new Date().toISOString().slice(0, 10);
-  let tag = "";
-  for (let i = 0; i < 40 && !tag; i++) {
-    const t = new Date(Date.parse(heute) + (60 + Math.floor(Math.random() * 420)) * 86_400_000).toISOString().slice(0, 10);
-    if ((await (await request.get(`/api/verfuegbarkeit?von=${t}&bis=${t}`)).json()).belegt.length === 0) tag = t;
-  }
+  // Testanfrage über die API (zufälliger Tag, Selbstabholung) – eine Anfrage belegt nichts (ADR-035)
+  const tag = new Date(Date.parse(new Date().toISOString().slice(0, 10)) + (60 + Math.floor(Math.random() * 420)) * 86_400_000).toISOString().slice(0, 10);
   const o = { Origin: `http://127.0.0.1:${process.env.PW_PORT ?? "8788"}` };
-  const h = await request.post("/api/buchung/halten", { headers: o, data: { wahl: { paket: "essential", event: tag, start: tag, ende: tag, lieferung: false, stornierbar: false } } });
-  expect(h.status()).toBe(201);
-  const b = await request.post("/api/buchung/abschliessen", { headers: o, data: { halteId: (await h.json()).halteId, kontakt: { name: "Admin Test", email: `admin.e2e.${Date.now()}@example.ch`, telefon: "+41 79 000 00 00", agb: true } } });
+  const b = await request.post("/api/anfrage", { headers: o, data: { wahl: { paket: "essential", event: tag, start: tag, ende: tag, lieferung: false, stornierbar: false }, kontakt: { name: "Admin Test", email: `admin.e2e.${Date.now()}@example.ch`, telefon: "+41 79 000 00 00", agb: true } } });
+  expect(b.status()).toBe(201);
   const { nummer } = await b.json();
 
   await page.goto("/admin/buchungen?zeit=alle");
@@ -45,7 +39,7 @@ test("Buchung im Admin: suchen, öffnen, Notiz speichern", async ({ page, reques
   await expect(page.getByText("E2E-Notiz: Aufbau ab 14 Uhr")).toBeVisible();
   await pruefe(page);
   await page.screenshot({ path: `test-results/admin-${info.project.name}-buchungsdetail.png`, fullPage: true });
-  // aufräumen: stornieren (gibt den Tag frei), ohne Mail
+  // aufräumen: Anfrage stornieren, ohne Mail
   await page.getByLabel("Kunde per E-Mail informieren").uncheck();
   await page.getByRole("button", { name: "Stornieren" }).click();
   await expect(page.getByRole("status")).toContainText("storniert");

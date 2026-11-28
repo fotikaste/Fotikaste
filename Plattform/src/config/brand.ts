@@ -13,7 +13,7 @@ export const brand = {
   locale: "de-CH",
   claim: "Besondere Momente. Bleibende Erinnerungen.",
   description:
-    "Fotobox mit Spiegelreflexkamera und Sofortdruck für Hochzeiten, Geburtstage und Firmenanlässe in der Ostschweiz und im Raum Zürich – direkt online buchen.",
+    "Fotobox mit Spiegelreflexkamera und Sofortdruck für Hochzeiten, Geburtstage und Firmenanlässe in der Ostschweiz und im Raum Zürich – unverbindlich online anfragen.",
   /** Liefergebiet laut Entscheid (Kantone). Wird später aus dem Admin gepflegt. */
   areaServed: ["Thurgau", "St. Gallen", "Appenzell Ausserrhoden", "Appenzell Innerrhoden", "Schaffhausen", "Glarus", "Zürich"],
   /** Inhaber für Impressum und Datenschutz (nur echte Angaben eintragen; null = «noch offen»). */

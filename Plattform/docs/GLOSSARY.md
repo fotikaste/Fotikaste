@@ -78,3 +78,6 @@ Ergänzt `Dokumente/GLOSSAR.md` (Fotobox). Je Begriff: Was? · Wozu? · Wo bei u
 | **Bekanntgabe ins Ausland** | Fachbegriff im Datenschutzgesetz: Personendaten gehen an eine Firma oder einen Server ausserhalb der Schweiz | Cloudflare, Resend und GitHub sind US-Firmen → muss in der Datenschutzerklärung stehen |
 | **Data Privacy Framework (DPF)** | Abkommen Schweiz/EU–USA: eingetragene US-Firmen gelten als sicher für Personendaten | Cloudflare und GitHub eingetragen (Swiss-U.S.) |
 | **Standardvertragsklauseln** | Mustervertrag mit festen Datenschutzregeln, wenn eine Firma nicht im DPF ist | Resend (im Auftragsbearbeitungsvertrag) |
+| **Richtpreis** | Unverbindlicher Preis, den das Anfrageformular berechnet | verbindlich ist erst der Betrag in der Bestätigung |
+| **Vormerkung** | Offene Anfrage, die im Admin sichtbar ist, aber noch keinen Tag belegt | wer zuerst bestätigt wird, erhält den Termin |
+| **Reply-To** | Antwortadresse einer Mail; «Antworten» geht dorthin statt an den Absender | Kundenantworten gehen an deine Bluewin-Adresse |

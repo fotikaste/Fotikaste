@@ -16,7 +16,7 @@ const { currentPath } = Astro.props;
       </ul>
     </nav>
     <div class="flex items-center gap-3">
-      <a href="/verfuegbarkeit" class="btn btn-primary hidden sm:inline-flex">Jetzt buchen</a>
+      <a href="/anfrage" class="btn btn-primary hidden sm:inline-flex">Jetzt anfragen</a>
       <details class="lg:hidden relative group">
         <summary class="list-none cursor-pointer w-11 h-11 flex items-center justify-center" aria-label="Menü öffnen">
           <span aria-hidden="true" class="block w-6 h-3 border-y-[1.5px] border-charcoal"></span>
@@ -26,7 +26,7 @@ const { currentPath } = Astro.props;
             {mainNav.map((item) => (
               <li><a href={item.href} class="block py-3 text-lg border-b border-line">{item.label}</a></li>
             ))}
-            <li class="pt-4"><a href="/verfuegbarkeit" class="btn btn-primary w-full">Jetzt buchen</a></li>
+            <li class="pt-4"><a href="/anfrage" class="btn btn-primary w-full">Jetzt anfragen</a></li>
           </ul>
         </nav>
       </details>

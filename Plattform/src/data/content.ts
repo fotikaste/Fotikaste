@@ -23,8 +23,8 @@ export const productFacts: { label: string; value: string | null }[] = inhalte.p
 export const faqs: { question: string; answer: string }[] = inhalte.faqs;
 
 export const steps = [
-  { title: "Datum wählen", text: "Sie sehen sofort, ob die Fotobox an Ihrem Wunschtermin frei ist." },
-  { title: "Paket buchen", text: "Paket und Extras wählen, Preis prüfen, verbindlich buchen. Die Bestätigung kommt sofort per E-Mail." },
+  { title: "Anfrage senden", text: "Paket, Wunschtermin und Lieferung wählen – den Richtpreis sehen Sie sofort." },
+  { title: "Persönliche Antwort", text: "Wir prüfen Ihre Anfrage und melden uns so schnell wie möglich mit einer verbindlichen Bestätigung." },
   { title: "Wir liefern", text: "Wir bringen die Fotobox, bauen sie auf und zeigen Ihnen alles." },
   { title: "Erinnerungen behalten", text: "Ihre Gäste nehmen ihre Postkarten mit. Die Fotos liegen danach in Ihrer privaten Online-Galerie." },
 ];
@@ -33,7 +33,7 @@ export const benefits = [
   { title: "Spiegelreflexkamera", text: "Scharfe, natürliche Bilder statt Tablet-Kamera." },
   { title: "Postkarte in Sekunden", text: "Jeder Gast hält sein Foto als Abzug 10 × 15 cm in der Hand." },
   { title: "Privat statt öffentlich", text: "Jeder Gast erhält nur sein eigenes Foto per QR-Code. Die gemeinsame Galerie geben Sie frei – oder nicht." },
-  { title: "Sofort verbindlich", text: "Verfügbarkeit, Preis und Bestätigung online, ohne Warten auf eine Offerte." },
+  { title: "Klarer Richtpreis", text: "Paket, Zusatztage und Fahrt sehen Sie schon in der Anfrage – unverbindlich und kostenlos." },
 ];
 
 export const occasions = [

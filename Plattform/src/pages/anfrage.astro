@@ -1,0 +1,181 @@
+---
+/**
+ * Anfrageformular (ADR-035): Kunden sehen keinen Kalender und keine Verfügbarkeit, nur einen unverbindlichen Richtpreis.
+ * Die Anfrage belegt keinen Termin; verbindlich wird die Miete erst mit unserer Bestätigung.
+ */
+import ContentLayout from "../layouts/ContentLayout.astro";
+import Turnstile from "../components/Turnstile.astro";
+import { packages, terms } from "../data/content";
+const chfGanz = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency", currency: "CHF" }).format(n);
+---
+<ContentLayout path="/anfrage" eyebrow="Anfrage" heading="Fotobox anfragen" lead="Paket, Datum und Lieferung wählen und den Richtpreis sehen. Wir prüfen Ihre Anfrage und melden uns so schnell wie möglich. Unverbindlich und kostenlos – online wird nichts bezahlt." description="Fotobox unverbindlich anfragen: Paket, Datum und Lieferung wählen, Richtpreis sehen und Anfrage senden. Wir antworten so schnell wie möglich.">
+  <div class="grid gap-10 lg:grid-cols-[1fr_24rem] items-start">
+    <div>
+      <form id="anfrage" class="flex flex-col gap-10" novalidate>
+        <fieldset>
+          <legend class="text-2xl font-display">1. Paket</legend>
+          <div class="mt-4 grid gap-3 sm:grid-cols-3">
+            {packages.map((p) => (
+              <label class="wahl">
+                <input type="radio" name="paket" value={p.slug} checked={p.slug === "premium"} />
+                <span><span class="font-semibold block">{p.name}</span><span class="text-sm text-muted">{chfGanz(p.priceChf)} · {p.prints ? `${p.prints} Abzüge` : "ohne Drucker"}</span></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend class="text-2xl font-display">2. Wunschtermin</legend>
+          <div class="mt-4 grid gap-4 sm:grid-cols-3">
+            <div><label class="feld-label" for="event">Eventtag</label><input class="feld" type="date" id="event" name="event" required /></div>
+            <div><label class="feld-label" for="start">Mietbeginn</label><input class="feld" type="date" id="start" name="start" required /></div>
+            <div><label class="feld-label" for="ende">Mietende</label><input class="feld" type="date" id="ende" name="ende" required /></div>
+          </div>
+          <p class="mt-3 text-sm text-muted">Inbegriffen sind {terms.includedDays} Miettage (z. B. Event- und Folgetag). Jeder weitere Tag {chfGanz(terms.extraDayChf)}.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend class="text-2xl font-display">3. Lieferung</legend>
+          <div class="mt-4 grid gap-3 sm:grid-cols-2">
+            <label class="wahl"><input type="radio" name="lieferung" value="ja" checked /><span><span class="font-semibold block">Lieferung und Abholung</span><span class="text-sm text-muted">ab {chfGanz(terms.delivery.baseChf)}, Aufbau inbegriffen</span></span></label>
+            <label class="wahl"><input type="radio" name="lieferung" value="nein" /><span><span class="font-semibold block">Selbstabholung</span><span class="text-sm text-muted">ohne Fahrtkosten, Ort nach Absprache</span></span></label>
+          </div>
+          <div id="plz-feld" class="mt-4 max-w-xs">
+            <label class="feld-label" for="plz">Postleitzahl des Eventorts</label>
+            <input class="feld" id="plz" name="plz" inputmode="numeric" autocomplete="postal-code" maxlength="4" pattern="[0-9]{4}" placeholder="z. B. 8500" />
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend class="text-2xl font-display">4. Option</legend>
+          <label class="wahl mt-4"><input type="checkbox" name="stornierbar" /><span><span class="font-semibold block">Stornierbar (+ {chfGanz(terms.flexCancelChf)})</span><span class="text-sm text-muted">Kostenlose Absage bis {terms.flexCancelDays} Tage vor dem Event. Ohne diese Option kostet eine Absage bis 28 Tage vorher 50 %, danach den ganzen Mietpreis.</span></span></label>
+        </fieldset>
+
+        <fieldset class="flex flex-col gap-5">
+          <legend class="text-2xl font-display">5. Ihre Angaben</legend>
+          <div class="grid gap-4 sm:grid-cols-2 mt-4">
+            <div><label class="feld-label" for="name">Vor- und Nachname</label><input class="feld" id="name" name="name" autocomplete="name" required maxlength="100" /></div>
+            <div><label class="feld-label" for="firma">Firma <span class="font-normal text-muted">(optional)</span></label><input class="feld" id="firma" name="firma" autocomplete="organization" maxlength="100" /></div>
+            <div><label class="feld-label" for="email">E-Mail</label><input class="feld" id="email" name="email" type="email" autocomplete="email" required maxlength="254" /></div>
+            <div><label class="feld-label" for="telefon">Telefon</label><input class="feld" id="telefon" name="telefon" type="tel" autocomplete="tel" required maxlength="30" /></div>
+            <div id="strasse-feld" class="sm:col-span-2"><label class="feld-label" for="strasse">Strasse und Nr. des Eventorts</label><input class="feld" id="strasse" name="strasse" autocomplete="street-address" maxlength="120" /></div>
+            <div><label class="feld-label" for="gaeste">Anzahl Gäste <span class="font-normal text-muted">(optional)</span></label><input class="feld" id="gaeste" name="gaeste" type="number" min="1" max="5000" inputmode="numeric" /></div>
+            <div class="sm:col-span-2"><label class="feld-label" for="nachricht">Nachricht <span class="font-normal text-muted">(optional)</span></label><textarea class="feld min-h-28" id="nachricht" name="nachricht" maxlength="2000"></textarea></div>
+          </div>
+          <label class="flex gap-3 items-start"><input type="checkbox" name="agb" required class="mt-1.5 w-[1.1rem] h-[1.1rem] accent-charcoal" /><span>Ich akzeptiere die <a href="/agb" class="link-underline" target="_blank">AGB</a> und habe die <a href="/datenschutz" class="link-underline" target="_blank">Datenschutzerklärung</a> gelesen.</span></label>
+          <Turnstile />
+          <div><button class="btn btn-primary" id="senden" type="submit">Anfrage senden</button></div>
+          <p class="text-sm text-muted">Die Anfrage ist unverbindlich und kostenlos. Verbindlich wird die Miete erst mit unserer Bestätigung per E-Mail.</p>
+        </fieldset>
+      </form>
+
+      <section id="fertig" class="hidden" aria-live="polite" tabindex="-1">
+        <p class="eyebrow">Vielen Dank</p>
+        <h2 class="text-4xl mt-3" id="fertig-titel"></h2>
+        <p class="mt-4 text-muted max-w-[60ch]">Wir prüfen Ihre Anfrage und melden uns so schnell wie möglich bei Ihnen. Eine Kopie Ihrer Angaben haben wir Ihnen per E-Mail geschickt.</p>
+        <a href="/konto" class="btn btn-outline mt-6">Zum Kundenkonto</a>
+      </section>
+    </div>
+
+    <aside class="bg-white border border-line p-6 lg:sticky lg:top-6" aria-labelledby="zf-titel">
+      <h2 id="zf-titel" class="text-2xl">Richtpreis</h2>
+      <div id="zf" aria-live="polite" class="mt-4">
+        <p class="text-muted text-sm">Bitte einen Wunschtermin wählen.</p>
+      </div>
+      <p class="mt-3 text-xs text-muted">Unverbindlich, alle Preise in CHF. Massgebend ist der Betrag in unserer Bestätigung.</p>
+    </aside>
+  </div>
+</ContentLayout>
+
+<script>
+  import { chf, plusTage, heuteZurich, post, turnstileToken } from "../lib/format";
+
+  type Pos = { code: string; text: string; qty: number; total_rappen: number };
+  type Richtpreis = { positionen: Pos[]; total_rappen: number; preisFix: boolean; km: number | null; ort: string | null; stornoBis: string | null };
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const form = $<HTMLFormElement>("anfrage");
+  const zf = $("zf");
+  const ev = $<HTMLInputElement>("event"), st = $<HTMLInputElement>("start"), en = $<HTMLInputElement>("ende"), plz = $<HTMLInputElement>("plz");
+
+  const morgen = plusTage(heuteZurich(), 1);
+  for (const i of [ev, st, en]) i.min = morgen;
+  const q = new URLSearchParams(location.search);
+  const vorgabe = q.get("datum");
+  if (vorgabe && /^\d{4}-\d{2}-\d{2}$/.test(vorgabe) && vorgabe >= morgen) { ev.value = st.value = vorgabe; en.value = plusTage(vorgabe, 1); }
+  const paketVorgabe = q.get("paket");
+  if (paketVorgabe) form.querySelector<HTMLInputElement>(`input[name="paket"][value="${CSS.escape(paketVorgabe)}"]`)?.click();
+
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const lieferung = () => (form.elements.namedItem("lieferung") as RadioNodeList).value === "ja";
+
+  function wahl() {
+    const fd = new FormData(form);
+    return { paket: String(fd.get("paket")), event: ev.value, start: st.value, ende: en.value, lieferung: lieferung(), plz: plz.value.trim(), stornierbar: fd.get("stornierbar") === "on" };
+  }
+
+  function zeige(a: Richtpreis) {
+    const zeilen = a.positionen.map((p) => `<li class="flex justify-between gap-4 py-2 border-b border-line"><span>${p.qty > 1 ? `${p.qty} × ` : ""}${esc(p.text)}</span><span class="whitespace-nowrap">${chf(p.total_rappen)}</span></li>`).join("");
+    zf.innerHTML = `<ul class="text-[0.95rem]">${zeilen}</ul>
+      <p class="flex justify-between font-semibold text-lg mt-3"><span>Total</span><span>${chf(a.total_rappen)}</span></p>
+      ${a.preisFix ? "" : `<p class="text-sm text-muted">zuzüglich Fahrtkosten (nennen wir Ihnen in unserer Antwort)</p>`}
+      ${a.km !== null ? `<p class="text-xs text-muted mt-2">Distanz geschätzt (Luftlinie × 1.3) bis ${esc(plz.value)} ${esc(a.ort ?? "")}.</p>` : ""}`;
+  }
+
+  let letzteWahl = "";
+  let rechnet = 0;
+  async function aktualisiere() {
+    const w = wahl();
+    const schluessel = JSON.stringify(w);
+    if (schluessel === letzteWahl) return;
+    letzteWahl = schluessel;
+    $("plz-feld").hidden = !w.lieferung;
+    $("strasse-feld").hidden = !w.lieferung;
+    if (!w.event || !w.start || !w.ende) return;
+    if (w.lieferung && !/^\d{4}$/.test(w.plz)) { zf.innerHTML = `<p class="text-muted text-sm">Bitte die Postleitzahl des Eventorts angeben.</p>`; return; }
+    zf.innerHTML = `<p class="text-muted text-sm">Richtpreis wird berechnet …</p>`;
+    const nr = ++rechnet;
+    const r = await post<Richtpreis>("/api/buchung/angebot", w);
+    if (nr !== rechnet) return; // eine neuere Wahl ist schon unterwegs
+    if (!r.ok) { zf.innerHTML = `<p class="meldung meldung-fehler">${esc(r.data.text ?? "Der Richtpreis konnte nicht berechnet werden.")}</p>`; return; }
+    zeige(r.data);
+  }
+
+  ev.addEventListener("change", () => {
+    if (ev.value) { if (!st.value || st.value > ev.value) st.value = ev.value; if (!en.value || en.value < ev.value) en.value = plusTage(ev.value, 1); }
+    aktualisiere();
+  });
+  let warte: number | undefined;
+  form.addEventListener("change", (e) => { if (e.target !== ev) aktualisiere(); });
+  plz.addEventListener("input", () => { clearTimeout(warte); warte = window.setTimeout(aktualisiere, 400); });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    for (const el of form.querySelectorAll<HTMLInputElement>("input, textarea")) el.removeAttribute("aria-invalid");
+    form.querySelector("[data-fehler]")?.remove();
+    const fd = new FormData(form);
+    const btn = $<HTMLButtonElement>("senden");
+    btn.disabled = true;
+    const r = await post<{ nummer: string; fehler?: string }>("/api/anfrage", {
+      wahl: wahl(),
+      kontakt: { name: fd.get("name"), firma: fd.get("firma"), email: fd.get("email"), telefon: fd.get("telefon"), strasse: fd.get("strasse"), gaeste: fd.get("gaeste"), nachricht: fd.get("nachricht"), agb: fd.get("agb") === "on" },
+      turnstile: turnstileToken(form),
+    });
+    btn.disabled = false;
+    if (!r.ok) {
+      const feld = form.querySelector<HTMLInputElement>(`[name="${r.data.fehler}"]`) ?? (["datum", "dauer", "kurzfristig", "zu_weit", "storno"].includes(String(r.data.fehler)) ? ev : null);
+      feld?.setAttribute("aria-invalid", "true");
+      btn.insertAdjacentHTML("beforebegin", `<p class="meldung meldung-fehler" role="alert" data-fehler>${esc(r.data.text ?? "Die Anfrage konnte nicht gesendet werden.")}</p>`);
+      feld?.focus();
+      return;
+    }
+    form.hidden = true;
+    $("fertig").classList.remove("hidden");
+    $("zf-titel").textContent = "Ihr Richtpreis";
+    $("fertig-titel").textContent = `Anfrage ${r.data.nummer} erhalten`;
+    $("fertig").focus();
+    window.scrollTo({ top: 0 });
+  });
+
+  aktualisiere();
+</script>

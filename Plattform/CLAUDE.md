@@ -29,7 +29,8 @@ Geld in Rappen (integer). Zeit als ISO-8601-Text in UTC, Anzeige `Europe/Zurich`
 - Pi-Code (`../System/`) darf für die Integration erweitert werden (neue `Galerie`-Umsetzung), bestehende Funktionen und Tests bleiben erhalten; Offline-Fotografieren/Drucken muss immer funktionieren. **Die produktive Fotobox (Pi) nur nach ausdrücklicher Freigabe aktualisieren.**
 - Keine Fernsteuerung/Befehlsausführung auf der Fotobox. Fotobox muss ohne Cloud voll funktionieren.
 - Keine scheinbar funktionierende Zahlungsfunktion. MWST nur konfigurierbar, nie automatisch.
-- Rechtstexte als «ENTWURF – nicht rechtlich geprüft» kennzeichnen.
+- Rechtstexte ohne Fachprüfung, ohne Entwurfsvermerk (Entscheid Inhaber, ADR-036). Nichts erfinden; Unbekanntes bleibt «noch offen».
+- Nur Anfragen, keine öffentliche Verfügbarkeit (ADR-035): Anfrage belegt nichts, erst die Bestätigung im Admin belegt die Tage.
 - Commits nach abgeschlossenen Schritten, deutsche Commit-Nachrichten.
 
 ## Worker (ab Phase 2)

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handle } from "../../worker/index";
-import { berechneAngebot, halte, istFehler, leseWahl, type Wahl } from "../../worker/lib/buchung";
+import { berechneAngebot, istFehler, leseWahl, type Wahl } from "../../worker/lib/buchung";
 import { plusTage, heuteZurich } from "../../worker/lib/datum";
 import { db, jwt, makeEnv, schliesse } from "./helpers";
 
@@ -18,15 +18,20 @@ function req(pfad: string, body?: unknown, opts: { ip?: string; cookie?: string;
 }
 const wahl = (start: string, ende: string, extra: Partial<Wahl> = {}): Wahl => ({ paket: "premium", event: start, start, ende, lieferung: true, plz: "8001", stornierbar: false, ...extra });
 const kontakt = (email = "kunde.a@example.ch") => ({ name: "Anna Test", email, telefon: "+41 79 000 00 00", strasse: "Testweg 1", gaeste: 80, agb: true });
+const admin = (email = "inhaber@example.ch") => jwt({ email });
 
-async function bucheKomplett(w: Wahl, email = "kunde.a@example.ch") {
-  const env = await makeEnv();
-  const h = await handle(req("/api/buchung/halten", { wahl: w }), env);
-  expect(h.status).toBe(201);
-  const { halteId } = (await h.json()) as { halteId: string };
-  const r = await handle(req("/api/buchung/abschliessen", { halteId, kontakt: kontakt(email) }), env);
-  return { r, halteId, env };
+/** Anfrage senden → { r, id } (id = Buchungs-ID, falls erfolgreich). */
+async function sende(w: Wahl, email = "kunde.a@example.ch") {
+  const r = await handle(req("/api/anfrage", { wahl: w, kontakt: kontakt(email) }), await makeEnv());
+  const text = await r.clone().text();
+  const nummer = r.status === 201 ? (JSON.parse(text) as { nummer: string }).nummer : null;
+  const id = nummer ? (await (await db()).prepare("SELECT id FROM bookings WHERE number = ?1").bind(nummer).first<{ id: string }>())!.id : null;
+  return { r, text, nummer, id: id! };
 }
+const bestaetige = async (id: string, body: unknown = {}, email = "inhaber@example.ch") => handle(req(`/api/admin/buchungen/${id}/bestaetigen`, body, { token: await admin(email) }), await makeEnv());
+const belegteTage = async (id: string) => (await (await db()).prepare(
+  "SELECT d.resource_id, d.day FROM allocation_days d JOIN allocations a ON a.id = d.allocation_id WHERE a.booking_id = ?1 ORDER BY 1, 2",
+).bind(id).all<{ resource_id: string; day: string }>()).results;
 
 beforeAll(async () => {
   // TESTDATEN: Das echte Verzeichnis (Migration 0003) wird in der separaten Testdatenbank durch erfundene Koordinaten ersetzt,
@@ -37,17 +42,15 @@ beforeAll(async () => {
   ]);
 });
 
-describe("Angebot (serverseitige Preise)", () => {
-  it("Premium mit Lieferung 29 km: 450 + 50 + 9 × 1.20", async () => {
+describe("Richtpreis (serverseitig, ohne Verfügbarkeit)", () => {
+  it("Premium mit Lieferung 29 km: 450 + 50 + 9 × 1.20; nichts über Verfügbarkeit oder interne Hinweise", async () => {
     const r = await handle(req("/api/buchung/angebot", wahl("2027-03-05", "2027-03-06")), await makeEnv());
     expect(r.status).toBe(200);
-    const a = (await r.json()) as { total_rappen: number; modus: string; km: number; frei: boolean; positionen: { code: string; total_rappen: number }[]; belegung?: unknown };
+    const a = (await r.json()) as Record<string, unknown> & { total_rappen: number; km: number; positionen: { code: string; total_rappen: number }[] };
     expect(a.km).toBe(29);
     expect(a.positionen.map((p) => [p.code, p.total_rappen])).toEqual([["paket", 45000], ["fahrt", 6080]]);
     expect(a.total_rappen).toBe(51080);
-    expect(a.modus).toBe("direkt");
-    expect(a.frei).toBe(true);
-    expect(a.belegung).toBeUndefined(); // interne Details nicht an den Browser
+    for (const geheim of ["frei", "belegteTage", "belegung", "grund", "modus", "zoneId"]) expect(a).not.toHaveProperty(geheim);
   });
   it("Nahort 15 km: Pauschale; 4 Miettage = 2 Zusatztage; Option stornierbar", async () => {
     const r = await handle(req("/api/buchung/angebot", wahl("2027-03-10", "2027-03-13", { plz: "8500", stornierbar: true, paket: "essential" })), await makeEnv());
@@ -73,169 +76,160 @@ describe("Angebot (serverseitige Preise)", () => {
     const bald = plusTage(heuteZurich(), 20);
     expect(await fall(wahl(bald, bald, { stornierbar: true }))).toBe(400); // Storno-Option nur > 28 Tage vorher
   });
-  it("kurzfristig, ausserhalb Gebiet oder unbekannte PLZ → Anfrage", async () => {
+  it("ausserhalb Gebiet: Fahrtkosten offen; interne Hinweise nur im Server (kurzfristig, unbekannte PLZ)", async () => {
     const env = await makeEnv();
-    const kurz = plusTage(heuteZurich(), 3);
-    const a1 = (await (await handle(req("/api/buchung/angebot", wahl(kurz, kurz)), env)).json()) as { modus: string; grund: string };
-    expect(a1.modus).toBe("anfrage");
-    expect(a1.grund).toContain("kurzfristig");
-    const a2 = (await (await handle(req("/api/buchung/angebot", wahl("2027-03-05", "2027-03-06", { plz: "3000" })), env)).json()) as { modus: string; preisFix: boolean; positionen: { code: string }[] };
-    expect(a2.modus).toBe("anfrage");
+    const a2 = (await (await handle(req("/api/buchung/angebot", wahl("2027-03-05", "2027-03-06", { plz: "3000" })), env)).json()) as { preisFix: boolean; positionen: { code: string }[] };
     expect(a2.preisFix).toBe(false);
     expect(a2.positionen.map((p) => p.code)).toEqual(["paket"]);
-    const a3 = (await (await handle(req("/api/buchung/angebot", wahl("2027-03-05", "2027-03-06", { plz: "9999" })), env)).json()) as { modus: string; grund: string };
-    expect(a3.grund).toContain("nicht im Verzeichnis");
+    const intern = async (w: Wahl) => {
+      const x = leseWahl(w);
+      if (istFehler(x)) throw new Error(x.text);
+      const a = await berechneAngebot(env, x);
+      if (istFehler(a)) throw new Error(a.text);
+      return a.grund;
+    };
+    const kurz = plusTage(heuteZurich(), 3);
+    expect(await intern(wahl(kurz, kurz))).toContain("kurzfristig");
+    expect(await intern(wahl("2027-03-05", "2027-03-06", { plz: "9999" }))).toContain("nicht im Verzeichnis");
   });
 });
 
-describe("Buchung A–Z", () => {
-  it("halten → abschliessen: bestätigt, Snapshot, keine Zahlungsdaten, Mails im Testmodus", async () => {
-    const { r } = await bucheKomplett(wahl("2027-04-02", "2027-04-03"));
+describe("Anfrage (ADR-035)", () => {
+  it("wird als Anfrage gespeichert, belegt keinen Tag, Snapshot, keine Zahlungsdaten, Mails ohne Verfügbarkeit", async () => {
+    const { r, nummer, id } = await sende(wahl("2027-04-02", "2027-04-03"));
     expect(r.status).toBe(201);
-    const b = (await r.json()) as { nummer: string; status: string };
-    expect(b.status).toBe("confirmed");
-    expect(b.nummer).toMatch(/^FK-\d{4}-\d{4}$/);
+    expect(nummer).toMatch(/^FK-\d{4}-\d{4}$/);
     const d = await db();
-    const row = await d.prepare("SELECT id, total_rappen, contact_email, terms_version FROM bookings WHERE number = ?1").bind(b.nummer).first<{ id: string; total_rappen: number; contact_email: string; terms_version: string }>();
-    expect(row?.total_rappen).toBe(51080);
-    expect(row?.terms_version).toBe("ENTWURF-2026-11");
-    const items = await d.prepare("SELECT code, total_rappen FROM booking_items WHERE booking_id = ?1 ORDER BY pos").bind(row!.id).all();
+    const row = await d.prepare("SELECT status, total_rappen, terms_version, reason FROM bookings WHERE id = ?1").bind(id).first<{ status: string; total_rappen: number; terms_version: string; reason: string | null }>();
+    expect(row).toMatchObject({ status: "request", total_rappen: 51080, terms_version: "2026-11-27", reason: null });
+    const items = await d.prepare("SELECT code, total_rappen FROM booking_items WHERE booking_id = ?1 ORDER BY pos").bind(id).all();
     expect(items.results).toEqual([{ code: "paket", total_rappen: 45000 }, { code: "fahrt", total_rappen: 6080 }]);
-    const zahlungen = await d.prepare("SELECT COUNT(*) AS n FROM payments WHERE booking_id = ?1").bind(row!.id).first<{ n: number }>();
-    expect(zahlungen?.n).toBe(0); // nichts automatisch, Zahlung wird persönlich vereinbart
-    const tage = await d.prepare("SELECT d.resource_id, d.day FROM allocation_days d JOIN allocations a ON a.id = d.allocation_id WHERE a.booking_id = ?1 AND a.type = 'booking' ORDER BY 1, 2").bind(row!.id).all();
-    expect(tage.results).toEqual([
-      { resource_id: "fotobox-1", day: "2027-04-02" }, { resource_id: "fotobox-1", day: "2027-04-03" },
-      { resource_id: "lieferung", day: "2027-04-02" }, { resource_id: "lieferung", day: "2027-04-03" },
+    expect(await belegteTage(id)).toEqual([]); // nichts belegt
+    const zahlungen = await d.prepare("SELECT COUNT(*) AS n FROM payments WHERE booking_id = ?1").bind(id).first<{ n: number }>();
+    expect(zahlungen?.n).toBe(0);
+    const mails = await d.prepare("SELECT to_email, test_mode, subject, body_text FROM outbox WHERE dedupe_key LIKE ?1 ORDER BY id").bind(`buchung:${id}:%`).all<{ to_email: string; test_mode: number; subject: string; body_text: string }>();
+    expect(mails.results.map((m) => [m.to_email, m.test_mode])).toEqual([["kunde.a@example.ch", 1], ["inhaber@example.ch", 1]]);
+    const kunde = mails.results[0]!;
+    expect(kunde.subject).toBe(`Ihre Anfrage ${nummer} – Fotikaste`);
+    expect(kunde.body_text).toContain("Unverbindlicher Richtpreis");
+    expect(kunde.body_text).toContain("CHF 510.80");
+    expect(kunde.body_text).toContain("erst mit unserer Bestätigung");
+    expect(kunde.body_text).toContain("Online wird nichts bezahlt. Wir melden uns persönlich");
+    expect(kunde.body_text).not.toMatch(/frei|belegt|verfügbar|reserviert|IBAN|Anzahlung|Kaution|fällig/i);
+    expect(mails.results[1]!.body_text).toContain("laut Kalender frei");
+    expect(mails.results[1]!.body_text).toContain(`/admin/buchungen/${id}`);
+  });
+
+  it("die Antwort verrät nicht, ob der Termin belegt ist", async () => {
+    const d = await db();
+    await d.batch([
+      d.prepare("INSERT INTO allocations (id, type, note) VALUES ('sperre-test-anfrage', 'block', 'Testsperre Anfrage')"),
+      d.prepare("INSERT INTO allocation_days (allocation_id, resource_id, day, slot) VALUES ('sperre-test-anfrage', 'fotobox-1', '2027-04-20', 1)"),
     ]);
-    const mails = await d.prepare("SELECT to_email, status, test_mode, body_text FROM outbox WHERE dedupe_key LIKE ?1 ORDER BY id").bind(`buchung:${row!.id}:%`).all<{ to_email: string; status: string; test_mode: number; body_text: string }>();
-    expect(mails.results.map((m) => [m.to_email, m.status, m.test_mode])).toEqual([["kunde.a@example.ch", "held", 1], ["inhaber@example.ch", "held", 1]]);
-    expect(mails.results[0]!.body_text).toContain("CHF 510.80");
-    expect(mails.results[0]!.body_text).toContain("Online wird nichts bezahlt. Wir melden uns persönlich");
-    expect(mails.results[0]!.body_text).not.toMatch(/IBAN|Anzahlung|Kaution|fällig/);
-    // Danach ist der Termin belegt
-    const a = (await (await handle(req("/api/buchung/angebot", wahl("2027-04-03", "2027-04-04")), await makeEnv())).json()) as { frei: boolean; belegteTage: string[] };
-    expect(a.frei).toBe(false);
-    expect(a.belegteTage).toEqual(["2027-04-03"]);
-    expect((await handle(req("/api/buchung/halten", { wahl: wahl("2027-04-03", "2027-04-04") }), await makeEnv())).status).toBe(409);
+    const belegt = await sende(wahl("2027-04-20", "2027-04-20"));
+    const frei = await sende(wahl("2027-04-21", "2027-04-21"));
+    expect([belegt.r.status, frei.r.status]).toEqual([201, 201]);
+    expect(Object.keys(JSON.parse(belegt.text))).toEqual(Object.keys(JSON.parse(frei.text)));
+    expect(belegt.text.replace(/FK-\d{4}-\d{4}/, "")).toBe(frei.text.replace(/FK-\d{4}-\d{4}/, ""));
+    // … aber der Inhaber sieht es
+    const grund = await d.prepare("SELECT reason FROM bookings WHERE id = ?1").bind(belegt.id).first<{ reason: string }>();
+    expect(grund?.reason).toContain("Kalender belegt am 20.04.2027");
+    const kundenmail = await d.prepare("SELECT body_text FROM outbox WHERE dedupe_key = ?1").bind(`buchung:${belegt.id}:eingang`).first<{ body_text: string }>();
+    expect(kundenmail?.body_text).not.toMatch(/belegt|frei/i);
   });
 
-  it("öffentlicher Kalender zeigt nur belegte Tage, keine Personendaten", async () => {
-    const r = await handle(req("/api/verfuegbarkeit?von=2027-04-01&bis=2027-04-30"), await makeEnv());
-    const k = (await r.json()) as { belegt: string[] };
-    expect(k.belegt).toEqual(["2027-04-02", "2027-04-03"]);
-    expect(JSON.stringify(k)).not.toContain("kunde");
-    expect((await handle(req("/api/verfuegbarkeit?von=2027-01-01&bis=2027-12-31"), await makeEnv())).status).toBe(400);
-  });
-
-  it("Gleichzeitigkeit: 50 Versuche auf denselben Tag → genau einer gewinnt", async () => {
+  it("alte Wege sind geschlossen: kein öffentlicher Kalender, kein Halten, kein Direktabschluss", async () => {
     const env = await makeEnv();
-    const antworten = await Promise.all(Array.from({ length: 50 }, () => handle(req("/api/buchung/halten", { wahl: wahl("2027-05-07", "2027-05-08") }), env)));
-    const status = antworten.map((r) => r.status);
-    expect(status.filter((s) => s === 201).length).toBe(1);
-    expect(status.filter((s) => s === 409).length).toBe(49);
-    const n = await (await db()).prepare("SELECT COUNT(*) AS n FROM allocation_days WHERE resource_id = 'fotobox-1' AND day = '2027-05-07'").first<{ n: number }>();
-    expect(n?.n).toBe(1);
+    expect((await handle(req("/api/verfuegbarkeit?von=2027-04-01&bis=2027-04-30"), env)).status).toBe(404);
+    expect((await handle(req("/api/buchung/halten", { wahl: wahl("2027-04-25", "2027-04-25") }), env)).status).toBe(404);
+    expect((await handle(req("/api/buchung/abschliessen", { halteId: "0".repeat(32), kontakt: kontakt() }), env)).status).toBe(404);
   });
 
-  it("Gleichzeitigkeit: überlappende Zeiträume → genau einer gewinnt, kein halber Hold", async () => {
+  it("Kontaktangaben werden geprüft, AGB sind Pflicht; bei Fehlern entsteht nichts", async () => {
     const env = await makeEnv();
-    const w = [wahl("2027-05-12", "2027-05-13"), wahl("2027-05-13", "2027-05-14"), wahl("2027-05-11", "2027-05-12", { lieferung: false })];
-    const antworten = await Promise.all(Array.from({ length: 30 }, (_, i) => handle(req("/api/buchung/halten", { wahl: w[i % 3] }), env)));
-    const gewinner = antworten.filter((r) => r.status === 201).length;
-    expect(gewinner).toBeGreaterThanOrEqual(1);
-    const tage = await (await db()).prepare("SELECT day, COUNT(*) AS n FROM allocation_days WHERE resource_id = 'fotobox-1' AND day BETWEEN '2027-05-11' AND '2027-05-14' GROUP BY day").all<{ day: string; n: number }>();
-    expect(tage.results.every((t) => t.n === 1)).toBe(true);
-    const holds = await (await db()).prepare("SELECT COUNT(*) AS n FROM allocations a WHERE type = 'hold' AND NOT EXISTS (SELECT 1 FROM allocation_days d WHERE d.allocation_id = a.id)").first<{ n: number }>();
-    expect(holds?.n).toBe(0);
-  });
-
-  it("abgelaufener Hold gibt den Termin frei und kann nicht mehr abgeschlossen werden", async () => {
-    const env = await makeEnv();
-    const frueher = new Date(Date.now() - 60 * 60_000);
-    const w = leseWahl(wahl("2027-05-20", "2027-05-21"));
-    if (istFehler(w)) throw new Error(w.text);
-    const a = await berechneAngebot(env, w, frueher);
-    if (istFehler(a)) throw new Error(a.text);
-    const alt = await halte(env, a, frueher);
-    if (istFehler(alt)) throw new Error(alt.text);
-    expect((await handle(req("/api/buchung/abschliessen", { halteId: alt.id, kontakt: kontakt() }), env)).status).toBe(409);
-    const neu = await handle(req("/api/buchung/halten", { wahl: wahl("2027-05-20", "2027-05-21") }), env);
-    expect(neu.status).toBe(201);
-    const rest = await (await db()).prepare("SELECT COUNT(*) AS n FROM allocations WHERE id = ?1").bind(alt.id).first<{ n: number }>();
-    expect(rest?.n).toBe(0); // aufgeräumt
-  });
-
-  it("doppelter Abschluss desselben Holds → nur eine Buchung", async () => {
-    const env = await makeEnv();
-    const h = (await (await handle(req("/api/buchung/halten", { wahl: wahl("2027-05-27", "2027-05-28") }), env)).json()) as { halteId: string };
-    const [r1, r2] = await Promise.all([1, 2].map(() => handle(req("/api/buchung/abschliessen", { halteId: h.halteId, kontakt: kontakt() }), env)));
-    expect([r1!.status, r2!.status].sort()).toEqual([201, 409]);
-    const n = await (await db()).prepare("SELECT COUNT(*) AS n FROM bookings WHERE event_day = '2027-05-27'").first<{ n: number }>();
-    expect(n?.n).toBe(1);
-  });
-
-  it("Kontaktangaben werden geprüft, AGB sind Pflicht", async () => {
-    const env = await makeEnv();
-    const h = (await (await handle(req("/api/buchung/halten", { wahl: wahl("2027-06-02", "2027-06-03") }), env)).json()) as { halteId: string };
+    const vorher = await (await db()).prepare("SELECT COUNT(*) AS n FROM bookings").first<{ n: number }>();
     for (const k of [{ ...kontakt(), agb: false }, { ...kontakt(), email: "kein-mail" }, { ...kontakt(), strasse: "" }, { ...kontakt(), telefon: "abc" }]) {
-      expect((await handle(req("/api/buchung/abschliessen", { halteId: h.halteId, kontakt: k }), env)).status).toBe(400);
+      expect((await handle(req("/api/anfrage", { wahl: wahl("2027-06-02", "2027-06-03"), kontakt: k }), env)).status).toBe(400);
     }
-    expect((await handle(req("/api/buchung/abschliessen", { halteId: h.halteId, kontakt: kontakt() }), env)).status).toBe(201);
+    expect((await handle(req("/api/anfrage", { wahl: wahl("2027-06-03", "2027-06-02"), kontakt: kontakt() }), env)).status).toBe(400);
+    const nachher = await (await db()).prepare("SELECT COUNT(*) AS n FROM bookings").first<{ n: number }>();
+    expect(nachher?.n).toBe(vorher?.n);
   });
 
   it("Schutz: fremde Herkunft 403, Anfragebegrenzung 429, Turnstile in Produktion ohne Schlüssel 403", async () => {
     const env = await makeEnv();
-    expect((await handle(req("/api/buchung/halten", { wahl: wahl("2027-06-10", "2027-06-10") }, { origin: "https://boese.example" }), env)).status).toBe(403);
+    expect((await handle(req("/api/anfrage", { wahl: wahl("2027-06-10", "2027-06-10"), kontakt: kontakt() }, { origin: "https://boese.example" }), env)).status).toBe(403);
     const status: number[] = [];
-    for (let i = 0; i < 11; i++) status.push((await handle(req("/api/buchung/halten", { wahl: wahl("2027-06-11", "2027-06-11", { paket: "x1" }) }, { ip: "192.0.2.77" }), env)).status);
+    for (let i = 0; i < 11; i++) status.push((await handle(req("/api/anfrage", { wahl: wahl("2027-06-11", "2027-06-11", { paket: "x1" }), kontakt: kontakt() }, { ip: "192.0.2.77" }), env)).status);
     expect(status.slice(0, 10).every((s) => s === 400)).toBe(true);
     expect(status[10]).toBe(429);
     const prod = await makeEnv({ ENVIRONMENT: "production" });
-    expect((await handle(req("/api/buchung/halten", { wahl: wahl("2027-06-12", "2027-06-12") }), prod)).status).toBe(403);
+    expect((await handle(req("/api/anfrage", { wahl: wahl("2027-06-12", "2027-06-12"), kontakt: kontakt() }), prod)).status).toBe(403);
+  });
+
+  it("viele gleichzeitige Anfragen → alle gespeichert, jede mit eigener Nummer", async () => {
+    const antworten = await Promise.all(Array.from({ length: 15 }, (_, i) => sende(wahl("2027-06-20", "2027-06-20"), `parallel.${i}@example.ch`)));
+    expect(antworten.every((a) => a.r.status === 201)).toBe(true);
+    expect(new Set(antworten.map((a) => a.nummer)).size).toBe(15);
   });
 });
 
-describe("Anfrage-Weg und Administration", () => {
-  const admin = (email = "inhaber@example.ch") => jwt({ email });
-  async function anfrage(start: string) {
-    const { r } = await bucheKomplett(wahl(start, start, { plz: "3000" }), "kunde.c@example.ch");
-    expect(r.status).toBe(201);
-    const b = (await r.json()) as { nummer: string; status: string };
-    expect(b.status).toBe("request");
-    return (await (await db()).prepare("SELECT id FROM bookings WHERE number = ?1").bind(b.nummer).first<{ id: string }>())!.id;
-  }
-
-  it("Anfrage ausserhalb Gebiet: Termin reserviert, Bestätigung verlangt Fahrtkosten, nur mit Recht", async () => {
-    const id = await anfrage("2027-07-02");
-    const env = await makeEnv();
-    expect((await handle(req("/api/verfuegbarkeit?von=2027-07-01&bis=2027-07-03"), env).then((r) => r.json()) as { belegt: string[] }).belegt).toEqual(["2027-07-02"]);
-    expect((await handle(req(`/api/admin/buchungen/${id}/bestaetigen`, { fahrtRappen: 9000 }, { token: await admin("mitarbeiter@example.ch") }), env)).status).toBe(403);
-    expect((await handle(req(`/api/admin/buchungen/${id}/bestaetigen`, {}, { token: await admin() }), env)).status).toBe(400);
-    const ok = await handle(req(`/api/admin/buchungen/${id}/bestaetigen`, { fahrtRappen: 9000 }, { token: await admin() }), env);
-    expect(ok.status).toBe(200);
+describe("Bestätigen im Admin (belegt erst jetzt)", () => {
+  it("ausserhalb Gebiet: Fahrtkosten nötig, nur mit Recht, belegt Fotobox und Lieferung, nur einmal", async () => {
+    const { id } = await sende(wahl("2027-07-02", "2027-07-02", { plz: "3000" }), "kunde.c@example.ch");
+    expect((await bestaetige(id, { fahrtRappen: 9000 }, "mitarbeiter@example.ch")).status).toBe(403);
+    expect((await bestaetige(id, {})).status).toBe(400);
+    expect(await belegteTage(id)).toEqual([]);
+    expect((await bestaetige(id, { fahrtRappen: 9000 })).status).toBe(200);
     const b = await (await db()).prepare("SELECT status, total_rappen, price_final FROM bookings WHERE id = ?1").bind(id).first();
     expect(b).toEqual({ status: "confirmed", total_rappen: 54000, price_final: 1 });
-    expect((await handle(req(`/api/admin/buchungen/${id}/bestaetigen`, { fahrtRappen: 1 }, { token: await admin() }), env)).status).toBe(409); // nur einmal
-    const log = await (await db()).prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'buchung.bestaetigt'").first<{ n: number }>();
+    expect(await belegteTage(id)).toEqual([{ resource_id: "fotobox-1", day: "2027-07-02" }, { resource_id: "lieferung", day: "2027-07-02" }]);
+    expect((await bestaetige(id, { fahrtRappen: 1 })).status).toBe(409); // nur einmal
+    const log = await (await db()).prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'buchung.bestaetigt' AND target = (SELECT number FROM bookings WHERE id = ?1)").bind(id).first<{ n: number }>();
     expect(log?.n).toBe(1);
   });
 
-  it("Ablehnen gibt die Tage wieder frei", async () => {
-    const id = await anfrage("2027-07-09");
-    const env = await makeEnv();
-    expect((await handle(req(`/api/admin/buchungen/${id}/ablehnen`, {}, { token: await admin("admin@example.ch") }), env)).status).toBe(200);
-    expect((await handle(req("/api/verfuegbarkeit?von=2027-07-09&bis=2027-07-09"), env).then((r) => r.json()) as { belegt: string[] }).belegt).toEqual([]);
-    expect((await (await db()).prepare("SELECT status FROM bookings WHERE id = ?1").bind(id).first<{ status: string }>())?.status).toBe("declined");
+  it("zwei Anfragen für denselben Tag: wer zuerst bestätigt wird, erhält ihn; die andere bleibt Anfrage", async () => {
+    const a = await sende(wahl("2027-07-09", "2027-07-09", { lieferung: false }), "erste@example.ch");
+    const b = await sende(wahl("2027-07-09", "2027-07-10", { lieferung: false }), "zweite@example.ch");
+    // Vor dem Bestätigen sieht der Inhaber beide als «vorgemerkt»
+    const seiteB = await (await handle(req(`/admin/buchungen/${b.id}`, undefined, { token: await admin() }), await makeEnv())).text();
+    expect(seiteB).toContain("Frei – die Tage sind im Kalender nicht belegt.");
+    expect(seiteB).toContain(a.nummer!);
+    expect((await bestaetige(a.id)).status).toBe(200);
+    const r = await bestaetige(b.id);
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as { fehler: string }).fehler).toBe("belegt");
+    expect((await (await db()).prepare("SELECT status FROM bookings WHERE id = ?1").bind(b.id).first<{ status: string }>())?.status).toBe("request");
+    expect(await belegteTage(b.id)).toEqual([]);
+    const seiteB2 = await (await handle(req(`/admin/buchungen/${b.id}`, undefined, { token: await admin() }), await makeEnv())).text();
+    expect(seiteB2).toContain("Belegt – so nicht bestätigbar.");
+    expect(seiteB2).toContain(`/admin/buchungen/${a.id}`);
   });
 
-  it("Admin-Seite listet Buchungen und Mails; Mitarbeiter ohne Aktionsknöpfe", async () => {
+  it("gleichzeitiges Bestätigen zweier Anfragen am selben Tag → genau eine", async () => {
+    const a = await sende(wahl("2027-07-16", "2027-07-16", { lieferung: false }));
+    const b = await sende(wahl("2027-07-16", "2027-07-16", { lieferung: false }));
+    const status = (await Promise.all([bestaetige(a.id), bestaetige(b.id)])).map((r) => r.status).sort();
+    expect(status).toEqual([200, 409]);
+    const n = await (await db()).prepare("SELECT COUNT(*) AS n FROM allocation_days WHERE resource_id = 'fotobox-1' AND day = '2027-07-16'").first<{ n: number }>();
+    expect(n?.n).toBe(1);
+  });
+
+  it("Ablehnen: Status abgelehnt, nichts belegt", async () => {
+    const { id } = await sende(wahl("2027-07-23", "2027-07-23"));
+    expect((await handle(req(`/api/admin/buchungen/${id}/ablehnen`, {}, { token: await admin("admin@example.ch") }), await makeEnv())).status).toBe(200);
+    expect((await (await db()).prepare("SELECT status FROM bookings WHERE id = ?1").bind(id).first<{ status: string }>())?.status).toBe("declined");
+    expect(await belegteTage(id)).toEqual([]);
+  });
+
+  it("Admin-Kalender zeigt offene Anfragen als vorgemerkt; Mitarbeiter ohne Aktionsknöpfe", async () => {
+    const { nummer } = await sende(wahl("2027-08-13", "2027-08-14"));
+    const k = await (await handle(req("/admin/kalender?monat=2027-08", undefined, { token: await admin() }), await makeEnv())).text();
+    expect(k).toContain(`${nummer} Anna Test (Anfrage, vorgemerkt)`);
     const env = await makeEnv();
     const t = await (await handle(req("/admin", undefined, { token: await admin() }), env)).text();
-    expect(t).toContain("Buchungen");
     expect(t).toContain("E-Mail-Ausgang");
-    expect(t).toContain("Testmodus");
-    await anfrage("2027-07-16");
     const m = await (await handle(req("/admin", undefined, { token: await admin("mitarbeiter@example.ch") }), env)).text();
     expect(m).toContain("Anfrage");
     expect(m).not.toContain("Bestätigen</button>");
@@ -267,7 +261,7 @@ describe("Kundenportal (Magic Link)", () => {
   });
 
   it("Kunde sieht nur eigene Buchungen; ohne Sitzung 401; Abmelden widerruft", async () => {
-    await bucheKomplett(wahl("2027-08-06", "2027-08-07"), "kunde.b@example.ch");
+    await sende(wahl("2027-08-06", "2027-08-07"), "kunde.b@example.ch");
     const env = await makeEnv();
     const a = await anmelden("kunde.a@example.ch");
     const b = await anmelden("kunde.b@example.ch");

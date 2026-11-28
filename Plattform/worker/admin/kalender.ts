@@ -34,9 +34,21 @@ export async function kalenderSeite(env: Env, u: AdminUser, url: URL): Promise<s
     gesehen.add(key);
     const liste = proTag.get(e.day) ?? [];
     if (e.type === "booking" && e.bid) liste.push(`<a class="e${e.status === "request" ? " req" : ""}" href="/admin/buchungen/${esc(e.bid)}">${esc(e.number)} ${esc(e.contact_name)}${e.status === "request" ? " (Anfrage)" : ""}</a>`);
-    else if (e.type === "hold") liste.push(`<span class="e hold">reserviert (Buchung läuft)</span>`);
+    else if (e.type === "hold") liste.push(`<span class="e hold">alte Reservierung</span>`);
     else liste.push(`<span class="e block">${e.type === "maintenance" ? "Wartung" : "gesperrt"}${e.resource_id === "lieferung" ? " (Lieferung)" : ""}${e.note ? `: ${esc(e.note)}` : ""}</span>`);
     proTag.set(e.day, liste);
+  }
+  // Offene Anfragen ohne Belegung (ADR-035): als «vorgemerkt» zeigen – blockieren nichts.
+  const vorgemerkt = await env.DB.prepare(
+    `SELECT id, number, contact_name, start_day, end_day FROM bookings b WHERE status = 'request' AND start_day <= ?2 AND end_day >= ?1
+     AND NOT EXISTS (SELECT 1 FROM allocations a WHERE a.booking_id = b.id)`,
+  ).bind(von, bis).all<{ id: string; number: string; contact_name: string; start_day: string; end_day: string }>();
+  for (const a of vorgemerkt.results) {
+    for (const day of tageVonBis(a.start_day < von ? von : a.start_day, a.end_day > bis ? bis : a.end_day)) {
+      const liste = proTag.get(day) ?? [];
+      liste.push(`<a class="e req" href="/admin/buchungen/${esc(a.id)}">${esc(a.number)} ${esc(a.contact_name)} (Anfrage, vorgemerkt)</a>`);
+      proTag.set(day, liste);
+    }
   }
   const sperren = [...new Map(r.results.filter((e) => e.type === "block" || e.type === "maintenance").map((e) => [e.alloc, e])).values()];
   const versatz = (new Date(Date.UTC(jahr, monat - 1, 1)).getUTCDay() + 6) % 7;

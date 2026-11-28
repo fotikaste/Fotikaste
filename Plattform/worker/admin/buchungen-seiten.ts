@@ -8,6 +8,7 @@ import { chf } from "../lib/preis";
 import { chfFeld, rahmen, STATUS, zeit } from "./layout";
 import { eventFormular } from "./fotobox";
 import { buchungFinanzTeil } from "./finanzen";
+import { konflikte } from "./buchungen";
 
 const FELD: Record<string, string> = { status: "Status", termin: "Termin", notiz: "Notiz", "position+": "Position hinzugefügt", "position−": "Position entfernt", contact_name: "Name", contact_company: "Firma", contact_email: "E-Mail", contact_phone: "Telefon", street: "Strasse", plz: "PLZ", city: "Ort", guests: "Gäste" };
 
@@ -80,11 +81,24 @@ ${b.status === "confirmed" ? `<form class="zeile" method="post" action="${basis}
 ${offen ? `<form class="zeile" method="post" action="${basis}/stornieren"><label class="check"><input type="checkbox" name="mail" checked> Kunde per E-Mail informieren</label><button class="gefahr">Stornieren</button></form>` : ""}
 </div>`;
 
+  // Offene Anfrage: Termin jetzt prüfen (der Kunde sieht davon nichts; belegt wird erst beim Bestätigen)
+  let pruefung = "";
+  if (b.status === "request") {
+    const k = await konflikte(env, { id, start_day: b.start_day, end_day: b.end_day, delivery: b.delivery, zone_id: (b.zone_id as number | null) ?? null });
+    const belegtListe = k.belegt.map((x) => `<li>${esc(datumCh(x.day))}: ${x.bid ? `<a href="/admin/buchungen/${esc(x.bid)}">${esc(x.number)} ${esc(x.contact_name)}</a> (bestätigt)` : x.type === "hold" ? "alte Reservierung" : `${x.type === "maintenance" ? "Wartung" : "gesperrt"}${x.note ? ` – ${esc(x.note)}` : ""}`}</li>`).join("");
+    const anfragenListe = k.anfragen.map((x) => `<li><a href="/admin/buchungen/${esc(x.id)}">${esc(x.number)} ${esc(x.contact_name)}</a> – Event ${esc(datumCh(x.event_day))} (Miete ${esc(datumCh(x.start_day))}–${esc(datumCh(x.end_day))})</li>`).join("");
+    pruefung = `<h2>Termin prüfen</h2>${k.belegt.length
+      ? `<p class="meldung fehler">Belegt – so nicht bestätigbar. Termin ändern oder Anfrage ablehnen.</p><ul>${belegtListe}</ul>`
+      : `<p class="meldung ok">Frei – die Tage sind im Kalender nicht belegt.</p>`}
+${k.anfragen.length ? `<p class="hinweis">Weitere offene Anfragen im selben Zeitraum (vorgemerkt, nicht belegt – wer zuerst bestätigt wird, erhält den Termin):</p><ul>${anfragenListe}</ul>` : ""}`;
+  }
+
   const positionen = pos.results.map((p) => `<tr><td>${p.pos}</td><td>${esc(p.text)}</td><td class="zahl">${p.qty}</td><td class="zahl">${esc(chf(p.unit_rappen))}</td><td class="zahl">${esc(chf(p.total_rappen))}</td>
     <td>${schreiben && offen && pos.results.length > 1 ? `<form class="zeile" method="post" action="${basis}/position-weg"><input type="hidden" name="pos" value="${p.pos}"><button aria-label="Position ${p.pos} entfernen">Entfernen</button></form>` : ""}</td></tr>`).join("");
 
   const inhalt = `<p>${statusPill(b.status)} <span class="klein">erstellt ${esc(zeit(b.created_at as string))} · AGB-Version ${v(b.terms_version)}</span></p>
-${b.reason ? `<p class="hinweis">Anfrage-Grund: ${v(b.reason)}</p>` : ""}
+${b.reason ? `<p class="hinweis">Hinweis bei Eingang: ${v(b.reason)}</p>` : ""}
+${pruefung}
 <div class="karten">
   <div class="karte"><span class="klein">Eventtag</span><b>${esc(datumCh(b.event_day))}</b><span class="klein">Miete ${esc(datumCh(b.start_day))} – ${esc(datumCh(b.end_day))}</span></div>
   <div class="karte"><span class="klein">${b.delivery ? "Lieferung" : "Selbstabholung"}</span><b style="font-size:1.2rem">${b.delivery ? `${v(b.street)}<br>${v(b.plz)} ${v(b.city)}` : "–"}</b><span class="klein">${b.delivery ? `${b.km_estimated ? `${v(b.km_estimated)} km geschätzt · ` : ""}${v(b.zone_name ?? "keine Zone")}` : ""}</span></div>

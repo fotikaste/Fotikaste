@@ -3,7 +3,8 @@ import type { Env } from "../env";
 import type { AdminUser } from "../lib/auth";
 import { brand } from "../../src/config/brand";
 import { protokolliere } from "../lib/audit";
-import { datumCh, ZAHLUNG_TEXT, type Fehler } from "../lib/buchung";
+import { belegungDerBuchung, datumCh, waehleSlots, ZAHLUNG_TEXT, type Fehler } from "../lib/buchung";
+import { zufallsId } from "../lib/id";
 import { mailEinreihen } from "../lib/mail";
 import { chf } from "../lib/preis";
 
@@ -26,15 +27,46 @@ export async function listeOutbox(env: Env, limit = 20) {
 }
 
 const NICHT_ANFRAGE: Fehler = { status: 409, code: "status", text: "Diese Buchung ist keine offene Anfrage (mehr)." };
+const BELEGT: Fehler = { status: 409, code: "belegt", text: "Mindestens ein Tag dieser Anfrage ist schon belegt (siehe «Termin prüfen»). Es wurde nichts bestätigt – Termin ändern oder Anfrage ablehnen." };
 
-/** Anfrage bestätigen. Ist der Preis offen (Fahrtkosten), muss der Betrag angegeben werden. */
+/** Was belegt die Tage dieser Anfrage schon, und welche anderen offenen Anfragen überschneiden sich? (nur für den Inhaber) */
+export async function konflikte(env: Env, b: { id: string; start_day: string; end_day: string; delivery: number; zone_id: number | null }) {
+  const belegung = await belegungDerBuchung(env, b);
+  const tage = [...new Set(belegung.map((x) => x.day))].sort();
+  const belegt = tage.length === 0 ? [] : (await env.DB.prepare(
+    `SELECT DISTINCT d.day, a.type, a.note, bk.id AS bid, bk.number, bk.contact_name FROM allocation_days d
+     JOIN allocations a ON a.id = d.allocation_id LEFT JOIN bookings bk ON bk.id = a.booking_id
+     WHERE d.day BETWEEN ?1 AND ?2 AND NOT (a.type = 'hold' AND a.expires_at <= ?3) AND COALESCE(a.booking_id, '') != ?4 ORDER BY d.day`,
+  ).bind(tage[0], tage.at(-1), new Date().toISOString(), b.id).all<{ day: string; type: string; note: string | null; bid: string | null; number: string | null; contact_name: string | null }>())
+    .results.filter((x) => belegung.some((y) => y.day === x.day));
+  const anfragen = (await env.DB.prepare(
+    "SELECT id, number, contact_name, event_day, start_day, end_day FROM bookings WHERE status = 'request' AND id != ?1 AND start_day <= ?3 AND end_day >= ?2 ORDER BY created_at",
+  ).bind(b.id, b.start_day, b.end_day).all<{ id: string; number: string; contact_name: string; event_day: string; start_day: string; end_day: string }>()).results;
+  return { belegt, anfragen };
+}
+
+/** Anfrage bestätigen: belegt die Tage fest (atomar, UNIQUE verhindert Doppelbuchung). Ist der Preis offen (Fahrtkosten), muss der Betrag angegeben werden. */
 export async function bestaetige(env: Env, u: AdminUser, id: string, fahrtRappen: unknown, origin: string): Promise<{ status: string } | Fehler> {
-  const b = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?1").bind(id).first<BuchungZeile & { event_day: string }>();
+  const b = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?1").bind(id).first<BuchungZeile & { event_day: string; zone_id: number | null }>();
   if (!b || b.status !== "request") return NICHT_ANFRAGE;
   let total = b.total_rappen;
   const stmts: D1PreparedStatement[] = [];
   const NOCH_ANFRAGE = "EXISTS (SELECT 1 FROM bookings WHERE id = ?99 AND status = 'request')";
   const mit = (sql: string, p: unknown[]) => env.DB.prepare(`${sql} WHERE ${NOCH_ANFRAGE}`).bind(...p, ...Array(98 - p.length).fill(null), id);
+  // Tage fest belegen. Ältere Anfragen (vor ADR-035) haben schon eine Belegung → dann nichts Neues anlegen.
+  const jetzt = new Date().toISOString();
+  const belegung = await belegungDerBuchung(env, b);
+  const slots = await waehleSlots(env, belegung);
+  if (!slots) return BELEGT;
+  const alloc = zufallsId();
+  stmts.push(
+    env.DB.prepare("DELETE FROM allocations WHERE type = 'hold' AND expires_at <= ?1").bind(jetzt),
+    env.DB.prepare("INSERT INTO allocations (id, type, booking_id) SELECT ?1, 'booking', ?2 WHERE EXISTS (SELECT 1 FROM bookings WHERE id = ?2 AND status = 'request') AND NOT EXISTS (SELECT 1 FROM allocations WHERE booking_id = ?2)")
+      .bind(alloc, id),
+    // Ist ein Tag schon belegt, verletzt das UNIQUE → der ganze batch (inkl. Statuswechsel) wird zurückgerollt.
+    ...belegung.map((x, i) => env.DB.prepare("INSERT INTO allocation_days (allocation_id, resource_id, day, slot) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM allocations WHERE id = ?1)")
+      .bind(alloc, x.resource_id, x.day, slots[i])),
+  );
   if (!b.price_final) {
     if (!(Number.isInteger(fahrtRappen) && (fahrtRappen as number) >= 0 && (fahrtRappen as number) <= 100_000)) return { status: 400, code: "fahrt", text: "Bitte die Fahrtkosten in Rappen angeben (0 bis 100000)." };
     total += fahrtRappen as number;
@@ -49,7 +81,13 @@ export async function bestaetige(env: Env, u: AdminUser, id: string, fahrtRappen
     }, "EXISTS (SELECT 1 FROM bookings WHERE id = ?6 AND status = 'request')", id),
     env.DB.prepare("UPDATE bookings SET status = 'confirmed', total_rappen = ?2, price_final = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND status = 'request'").bind(id, total),
   );
-  const r = await env.DB.batch(stmts);
+  let r: D1Result[];
+  try {
+    r = await env.DB.batch(stmts);
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) return BELEGT;
+    throw e;
+  }
   if ((r.at(-1)?.meta.changes ?? 0) !== 1) return NICHT_ANFRAGE;
   await protokolliere(env, u.email, "buchung.bestaetigt", b.number, { total_rappen: total });
   return { status: "confirmed" };

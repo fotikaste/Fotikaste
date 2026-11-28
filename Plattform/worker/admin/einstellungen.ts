@@ -11,7 +11,7 @@ export const SPEC: Record<string, Spec> = {
   booking_extra_day_rappen: { label: "Preis pro Zusatztag", art: "rappen", min: 0, max: 100_000, gruppe: "konditionen", webseite: true },
   flex_cancel_rappen: { label: "Option «stornierbar»", art: "rappen", min: 0, max: 100_000, gruppe: "konditionen", webseite: true },
   flex_cancel_days: { label: "Kostenlose Absage bis Tage vor Event", art: "ganz", min: 1, max: 180, gruppe: "konditionen", webseite: true },
-  booking_min_lead_days: { label: "Mindestvorlauf Direktbuchung (Tage, ohne Zone)", art: "ganz", min: 0, max: 60, gruppe: "konditionen", hilfe: "Kürzer = Anfrage. Für Lieferungen gilt der Vorlauf der Zone." },
+  booking_min_lead_days: { label: "Mindestvorlauf (Tage, ohne Zone)", art: "ganz", min: 0, max: 60, gruppe: "konditionen", hilfe: "Kürzer = Hinweis «kurzfristig» bei der Anfrage. Für Lieferungen gilt der Vorlauf der Zone." },
   booking_max_days: { label: "Höchstens Miettage online", art: "ganz", min: 1, max: 31, gruppe: "konditionen" },
   booking_horizon_days: { label: "Buchbar bis Tage im Voraus", art: "ganz", min: 30, max: 1100, gruppe: "konditionen" },
   booking_hold_minutes: { label: "Termin halten (Minuten)", art: "ganz", min: 5, max: 60, gruppe: "konditionen" },

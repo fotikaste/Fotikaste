@@ -56,7 +56,16 @@ export async function verschiebe(env: Env, u: AdminUser, id: string, event: stri
   const b = await lade(env, id);
   if (!b || !["request", "confirmed"].includes(b.status)) return f(409, "status", "Nur offene Anfragen und bestätigte Buchungen können verschoben werden.");
   const alloc = await env.DB.prepare("SELECT id FROM allocations WHERE booking_id = ?1 AND type = 'booking'").bind(id).first<{ id: string }>();
-  if (!alloc) return f(409, "keine_belegung", "Zu dieser Buchung gibt es keine Belegung.");
+  if (!alloc) {
+    // Offene Anfrage (ADR-035) belegt noch nichts: nur das Datum ändern, belegt wird beim Bestätigen.
+    if (b.status !== "request") return f(409, "keine_belegung", "Zu dieser Buchung gibt es keine Belegung.");
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE bookings SET event_day = ?2, start_day = ?3, end_day = ?4, ${aktualisiert} WHERE id = ?1 AND status = 'request'`).bind(id, event, start, ende),
+      verlauf(env, id, u.email, "termin", `${b.event_day} (${b.start_day}–${b.end_day})`, `${event} (${start}–${ende})`),
+    ]);
+    await protokolliere(env, u.email, "buchung.verschoben", b.number, { alt: [b.event_day, b.start_day, b.end_day], neu: [event, start, ende] });
+    return OK;
+  }
   const zone = b.zone_id ? await env.DB.prepare("SELECT buffer_days_before, buffer_days_after FROM delivery_zones WHERE id = ?1").bind(b.zone_id).first<{ buffer_days_before: number; buffer_days_after: number }>() : null;
   const tage = tageVonBis(plusTage(start, -(zone?.buffer_days_before ?? 0)), plusTage(ende, zone?.buffer_days_after ?? 0)).map((day) => ["fotobox-1", day] as const);
   const liefer = b.delivery ? [...new Set([start, ende])].map((day) => ["lieferung", day] as const) : [];

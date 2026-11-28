@@ -13,7 +13,6 @@ export const mainNav = [
   { href: "/fotobox", label: "Unsere Fotobox" },
   { href: "/preise", label: "Angebote" },
   { href: "/galerie", label: "Galerie" },
-  { href: "/verfuegbarkeit", label: "Verfügbarkeit" },
   { href: "/faq", label: "FAQ" },
   { href: "/kontakt", label: "Kontakt" },
 ] as const;
@@ -41,7 +40,7 @@ export const legalNav = [
  * werden zusätzlich durch echte Anmeldung geschützt (ab Phase 2).
  */
 // Schrägstrich am Ende, wo der Präfix sonst öffentliche Seiten träfe: "/f" würde in robots.txt auch /fotobox und /faq sperren!
-export const privatePaths = ["/admin", "/api/", "/konto", "/event/", "/f/", "/buchen"] as const;
+export const privatePaths = ["/admin", "/api/", "/konto", "/event/", "/f/", "/anfrage"] as const;
 
 /**
  * KI-Suche erlaubt (Entscheid D7), KI-Training gesperrt. Liste vor Go-Live gegen die

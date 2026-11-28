@@ -5,6 +5,7 @@
  */
 import type { Env } from "../env";
 import { istGesperrt, periode, zaehle } from "./usage";
+import { brand } from "../../src/config/brand";
 
 export interface Mail {
   dedupeKey: string;
@@ -45,7 +46,8 @@ export async function versendeAusstehende(env: Env, max = 5, fetcher: typeof fet
         method: "POST",
         // Schlüssel enthält das Ziel: Ändert sich der Empfänger, lehnt Resend den neuen Versuch nicht als «gleicher Schlüssel, andere Daten» ab.
         headers: { Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`, "Content-Type": "application/json", "Idempotency-Key": `outbox-${m.id}-${ziel}` },
-        body: JSON.stringify({ from: env.MAIL_FROM.trim(), to: [ziel], subject: m.test_mode ? `[TEST an ${m.to_email}] ${m.subject}` : m.subject, text: m.body_text }),
+        // Antworten der Kunden gehen an die Kontaktadresse des Inhabers (buchung@ empfängt keine Mails).
+        body: JSON.stringify({ from: env.MAIL_FROM.trim(), to: [ziel], ...(brand.contact.email ? { reply_to: brand.contact.email } : {}), subject: m.test_mode ? `[TEST an ${m.to_email}] ${m.subject}` : m.subject, text: m.body_text }),
       });
       // Grund von Resend mitspeichern (enthält keine Geheimnisse), damit Fehler verständlich sind.
       if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text().catch(() => "")).slice(0, 150)}`);

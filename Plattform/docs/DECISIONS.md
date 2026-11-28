@@ -122,3 +122,17 @@ in Kauf genommen (BRAND_CHECK.md). Domain fotikaste.ch kauft der Inhaber selbst.
 GitHub Actions: Tests bei jeder Änderung; Veröffentlichung nur von main, nach grünen Tests, nach Freigabe in der Umgebung «produktion» und nur bei
 vollständiger Konfiguration (database_id, ACCESS_AUD, ENVIRONMENT=production). «Webseite aktualisieren» online per workflow_dispatch mit Token,
 das nur Actions dieses Repositorys starten darf. Wöchentliche Datensicherung als privates Artefakt (90 Tage) + D1 Time Travel.
+
+## ADR-035 Nur Anfragen, keine öffentliche Verfügbarkeit — *angenommen (Inhaber, 2026-11-27)*
+**Kontext:** Nach Gesprächen mit Partnern soll man nicht fix buchen können. Die Verfügbarkeit soll nicht öffentlich sichtbar sein.
+**Entscheid:** Kunden senden nur eine Anfrage und sehen dabei einen unverbindlichen Richtpreis. Eine Anfrage belegt keinen Tag; sie ist im Admin
+«vorgemerkt». Erst die Bestätigung des Inhabers belegt die Tage atomar (UNIQUE + `batch()`, Doppelbuchung bleibt unmöglich).
+Öffentlicher Kalender, Halten (15 Min.) und Direktabschluss entfallen. Die Antwort auf eine Anfrage ist für freie und belegte Termine gleich.
+**Folgen:** Mehr Handarbeit (jede Anfrage beantworten, «so schnell wie möglich»); keine Auslastung von aussen ablesbar; kein Wettlauf um Termine
+auf der Webseite. Bei zwei Anfragen für denselben Tag entscheidet der Inhaber (wer zuerst bestätigt wird). AGB Ziffer 2 angepasst (Vertrag erst mit
+Bestätigung, Richtpreis), AGB-Version 2026-11-27. Antworten der Kunden gehen per `reply_to` an die Kontaktadresse.
+
+## ADR-036 Rechtstexte ohne Fachprüfung, ohne Entwurfsvermerk — *angenommen (Inhaber, 2026-11-27)*
+**Entscheid:** Impressum, Datenschutz und AGB werden nicht fachlich geprüft. Der Vermerk «ENTWURF – nicht rechtlich geprüft» entfällt.
+**Folgen:** Der Inhaber trägt das Risiko unvollständiger oder ungenauer Texte bewusst. Empfehlung bleibt, die Texte bei Gelegenheit prüfen zu lassen
+(z. B. vor grösserer Werbung oder bei Änderungen des Angebots). Nachweise zur Bekanntgabe ins Ausland: DPF-Liste (Cloudflare, GitHub), Resend-DPA.
