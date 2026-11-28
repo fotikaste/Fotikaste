@@ -7,6 +7,7 @@ Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Eintr�
 - Anfrage belegt nichts und verrät nichts (gleiche Antwort für freie und belegte Termine). Admin: «Termin prüfen» (belegt/frei, weitere vorgemerkte Anfragen), Kalender zeigt Vormerkungen.
 - Bestätigen belegt die Tage atomar; zweite Bestätigung für denselben Tag → 409 «belegt», Anfrage bleibt offen.
 - Mails: Eingangsbestätigung ohne Verfügbarkeitsangabe, Inhaber-Mail mit Hinweis und Link; Antworten der Kunden gehen an die Kontaktadresse (Reply-To).
+- Online abgenommen (2026-11-28): Testanfrage FK-2026-0002 im Browser des Inhabers → Status Anfrage, kein Tag belegt, 2 Mails zugestellt; im Admin abgelehnt → Absage-Mail versendet.
 - AGB Ziffer 2 (Vertrag erst mit Bestätigung, Richtpreis), Version 2026-11-27; FAQ per Migration 0007 angepasst. Kostenansätze sind bereits im Admin unter Einstellungen → Finanzen änderbar.
 
 ## 2026-11-27 – Phase 7: Einrichtung online (hinter Bauzaun)
