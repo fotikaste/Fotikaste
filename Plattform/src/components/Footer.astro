@@ -10,7 +10,7 @@ const year = new Date().getFullYear();
       <Logo tagline={false} />
       <p class="text-[#C9C2B6] text-[0.95rem]">Fotobox mit Spiegelreflexkamera und Sofortdruck. Für Hochzeiten, Geburtstage und Firmenanlässe in der Ostschweiz und in Zürich.</p>
       {brand.contact.email || brand.contact.phone
-        ? <p class="text-sm text-[#C9C2B6]">{brand.contact.email && <a href={`mailto:${brand.contact.email}`} class="hover:text-white">{brand.contact.email}</a>}{brand.contact.email && brand.contact.phone && <br />}{brand.contact.phone && <a href={`tel:${brand.contact.phone.replace(/\s+/g, "")}`} class="hover:text-white">{brand.contact.phone}</a>}</p>
+        ? <p class="text-sm text-[#C9C2B6] flex flex-col items-start">{brand.contact.email && <a href={`mailto:${brand.contact.email}`} class="inline-flex items-center min-h-8 hover:text-white">{brand.contact.email}</a>}{brand.contact.phone && <a href={`tel:${brand.contact.phone.replace(/\s+/g, "")}`} class="inline-flex items-center min-h-8 hover:text-white">{brand.contact.phone}</a>}</p>
         : <p class="text-sm text-[#C9C2B6]">Kontaktdaten folgen.</p>}
     </div>
     <nav aria-label="Fotobox"><h2 class="font-sans text-xs tracking-[0.2em] uppercase text-[#CDB284] mb-4 font-semibold">Fotobox</h2>
