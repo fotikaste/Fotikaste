@@ -2,6 +2,11 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
+## 2026-11-29 – Kontaktdaten: Weiterleitung statt privater Adresse
+- Telefonnummer nicht mehr veröffentlicht (keine Pflicht nach UWG; Entscheid Inhaber).
+- Öffentliche Adresse und Reply-To jetzt `info@fotikaste.ch`: Cloudflare Email Routing leitet an das Postfach des Inhabers weiter (MX/SPF auf fotikaste.ch; Resend nutzt weiter `send.fotikaste.ch`).
+- Online veröffentlicht (Cloudflare 2026-11-29 09:02 UTC); Testmail an info@ laut Inhaber angekommen. Build + 126 Vitest grün; Playwright nicht erneut gelaufen.
+
 ## 2026-11-27 – Nur noch Anfragen (ADR-035), Rechtstexte ohne Entwurfsvermerk (ADR-036)
 - Wunsch der Partner: keine Direktbuchung, keine öffentliche Verfügbarkeit. Neues Formular `/anfrage` mit Richtpreis; `/buchen` und `/verfuegbarkeit` leiten um.
 - Anfrage belegt nichts und verrät nichts (gleiche Antwort für freie und belegte Termine). Admin: «Termin prüfen» (belegt/frei, weitere vorgemerkte Anfragen), Kalender zeigt Vormerkungen.
