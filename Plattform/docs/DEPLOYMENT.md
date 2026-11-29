@@ -82,4 +82,4 @@ Widget für `fotikaste.ch` anlegen. **Site Key** (öffentlich) steht direkt in d
 ## I – Suchmaschinen (2026-11-29)
 - Google Search Console: Domain-Property `fotikaste.ch`, automatisch über Cloudflare bestätigt. DNS-TXT `google-site-verification=…` **nicht löschen** (sonst verfällt die Bestätigung).
 - DNS-Einträge auf fotikaste.ch: MX/SPF = Cloudflare Email Routing (info@ → Inhaber), TXT = Google-Bestätigung; `send.fotikaste.ch` = Resend.
-- Sitemap: `https://fotikaste.ch/sitemap.xml` in der Search Console einreichen. Bing Webmaster Tools: Import aus der Search Console.
+- Sitemap `https://fotikaste.ch/sitemap.xml` in der Search Console eingereicht: «Erfolgreich» (2026-11-29). Bing Webmaster Tools: aus der Search Console importiert, Sitemap eingereicht (2026-11-29, durch Inhaber).
