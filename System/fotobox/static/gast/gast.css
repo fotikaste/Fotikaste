@@ -43,6 +43,8 @@ html.kiosk, html.kiosk * { cursor: none !important; }
 
 /* Start */
 [data-ansicht="start"] { justify-content: space-between; padding-top: 4rem; bottom: 0; padding-bottom: 5rem; }   /* keine Knopfleiste unten */
+/* Kopf = Drückfläche für den Betrieb (3 s halten). Feste Mindestgrösse, damit sie auch ohne Namen/Datum da ist. */
+.kopf { align-self: stretch; min-height: 9rem; }
 .anlass { font-size: 1.3rem; letter-spacing: .32em; text-transform: uppercase; color: var(--leise); font-weight: 600; }
 .namen { font-family: var(--name-font), cursive; font-size: var(--name-gr); color: var(--name_farbe);
   line-height: 1.25; margin-top: .6rem; word-spacing: .18em; }
