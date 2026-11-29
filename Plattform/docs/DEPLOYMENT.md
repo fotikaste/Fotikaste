@@ -78,3 +78,8 @@ Widget für `fotikaste.ch` anlegen. **Site Key** (öffentlich) steht direkt in d
 | `PUBLIC_TURNSTILE_SITE_KEY` | GitHub Variables (öffentlich) | du |
 | `ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`, `MAIL_FROM`, `REBUILD_HOOK_URL`, `database_id` | `wrangler.jsonc` (keine Geheimnisse) | ich, mit deinen Werten |
 | lokal: `.dev.vars` | nur am Laptop, nie in Git | – |
+
+## I – Suchmaschinen (2026-11-29)
+- Google Search Console: Domain-Property `fotikaste.ch`, automatisch über Cloudflare bestätigt. DNS-TXT `google-site-verification=…` **nicht löschen** (sonst verfällt die Bestätigung).
+- DNS-Einträge auf fotikaste.ch: MX/SPF = Cloudflare Email Routing (info@ → Inhaber), TXT = Google-Bestätigung; `send.fotikaste.ch` = Resend.
+- Sitemap: `https://fotikaste.ch/sitemap.xml` in der Search Console einreichen. Bing Webmaster Tools: Import aus der Search Console.
