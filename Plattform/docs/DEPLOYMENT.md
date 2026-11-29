@@ -59,7 +59,7 @@ Widget für `fotikaste.ch` anlegen. **Site Key** (öffentlich) steht direkt in d
    Der Ablauf bricht ab, solange `database_id` oder `ACCESS_AUD` fehlen oder `ENVIRONMENT` nicht `production` ist.
 2. Prüfen: `/admin` verlangt Google-Anmeldung · Testbuchung (Mails gehen nur an dich) · Kalender · Kundenkonto · «Webseite aktualisieren».
 3. Rechtstexte vervollständigen (Impressum: Name, Adresse, Kontakt in `brand.ts`; offene Punkte in AGB/Datenschutz) und **fachlich prüfen lassen**.
-4. Go-Live (erledigt 2026-11-29, Bauzaun entfernt – Access nur noch /admin und /api/admin; Testdaten noch vorhanden): `MAIL_TEST_MODE = "false"`, Testdaten löschen, Fusszeile «Entwicklungsversion» entfernen, fertige Seiten auf `indexable: true`.
+4. Go-Live (erledigt 2026-11-29, Bauzaun entfernt – Access nur noch /admin und /api/admin; Testdaten gelöscht): `MAIL_TEST_MODE = "false"`, Testdaten löschen, Fusszeile «Entwicklungsversion» entfernen, fertige Seiten auf `indexable: true`.
 5. Google Search Console und Bing Webmaster: Domain bestätigen (DNS-Eintrag), Sitemap `https://fotikaste.ch/sitemap.xml` einreichen.
 6. Danach Fotobox umstellen (`R2_MIGRATION.md`, Schritte 4–7) – nur nach deiner ausdrücklichen Freigabe.
 
