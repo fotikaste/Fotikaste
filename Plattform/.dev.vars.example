@@ -6,3 +6,6 @@ DEV_ADMIN_EMAIL=inhaber@example.ch
 # «Webseite aktualisieren» lokal: Dienst tools/webseite-dienst.mjs (Schlüssel selbst erzeugen, mind. 32 Zeichen)
 REBUILD_HOOK_URL=http://127.0.0.1:8790/neu-bauen
 REBUILD_SECRET=
+
+# Lokal immer Testmodus (online ist er seit dem Go-live aus)
+MAIL_TEST_MODE=true

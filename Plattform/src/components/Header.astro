@@ -1,7 +1,9 @@
 ---
 import Logo from "./Logo.astro";
 import { brand } from "../config/brand";
-import { mainNav } from "../config/site";
+import { mainNav as alleNav } from "../config/site";
+import { istFertig } from "../config/pages";
+const mainNav = alleNav.filter((i) => istFertig(i.href));
 interface Props { currentPath: string; }
 const { currentPath } = Astro.props;
 ---
