@@ -503,7 +503,9 @@ function kartenVorschau(sofort = false) {
     const f = $('#f-veranstaltung').elements;
     f.karte_zeile1.placeholder = f.namen.value || 'Namen';
     f.karte_zeile2.placeholder = f.datum_text.value || 'Datum';
-    f.karte_zeile2.disabled = f.karte_zeile2_aus.checked;
+    const ohneText = f.rahmen.value === 'nur_foto';   // «Ohne Rahmen»: Kartentext gilt nicht
+    f.karte_zeile1.disabled = ohneText;
+    f.karte_zeile2.disabled = ohneText || f.karte_zeile2_aus.checked;
     const gross = $('#karten-vorschau');
     gross.classList.add('laedt');
     gross.onload = () => gross.classList.remove('laedt');

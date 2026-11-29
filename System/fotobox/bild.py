@@ -35,6 +35,7 @@ RAHMEN = {
     "passepartout": {"titel": "Passepartout", "text": "Breiter Rand mit feiner Linie ums Foto", "gruppe": "schlicht"},
     "randlos_band": {"titel": "Randlos mit Band", "text": "Foto bis zum Rand, Namen im Band unten", "gruppe": "schlicht"},
     "randlos_verlauf": {"titel": "Randlos mit Verlauf", "text": "Ganzes Foto, Namen hell auf dunklem Verlauf", "gruppe": "schlicht"},
+    "nur_foto": {"titel": "Ohne Rahmen", "text": "Nur das Foto, ganz ohne Text", "gruppe": "schlicht"},
     # Motiv: eigene Farben, Schrift und Dekoration (themen.MOTIV_FARBEN, deko.py)
     "bluetenranke": {"titel": "Hochzeit · Blütenranke", "text": "Zarte Zweige, Blüten und Goldlinie", "gruppe": "motiv"},
     "konfetti": {"titel": "Party · Konfetti", "text": "Bunte Konfetti auf dunklem Grund", "gruppe": "motiv"},
@@ -72,6 +73,10 @@ def layout(breite: int, hoehe: int, rahmen: str = STANDARD_RAHMEN) -> dict:
         fuss = round(H * 0.20)
         return {"foto": (0, 0, W, H - fuss), "text": (0, H - fuss, W, H - round(H * 0.06)),
                 "name_y": 0.47, "datum_y": 0.88, "name_gr": 0.075, "datum_gr": 0.023}
+    if rahmen == "nur_foto":
+        # Foto bis zum Rand, kein Text (Kartentext wird ignoriert). Drucker schneidet ringsum ca. 3 mm ab.
+        return {"foto": (0, 0, W, H), "text": (0, H - round(H * 0.2), W, H - round(H * 0.06)),
+                "name_y": 0.45, "datum_y": 0.88, "name_gr": 0.075, "datum_gr": 0.023, "ohne_text": True}
     if rahmen == "randlos_verlauf":
         return {"foto": (0, 0, W, H), "text": (0, round(H * 0.76), W, H - round(H * 0.06)),
                 "name_y": 0.45, "datum_y": 0.88, "name_gr": 0.085, "datum_gr": 0.025,
@@ -146,6 +151,9 @@ def karte_zeichnen(foto: Image.Image, *, breite: int, hoehe: int, thema_name: st
         ebene = deko_ebene(lay["motiv"], breite, hoehe, lay, motiv)
         karte.paste(ebene, (0, 0), ebene)
         d = ImageDraw.Draw(karte)
+
+    if lay.get("ohne_text"):
+        return karte
 
     hell = lay.get("hell")
     farbe_name = "#ffffff" if hell else t["karte"]["name"]

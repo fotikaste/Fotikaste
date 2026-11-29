@@ -67,6 +67,14 @@ class Layouts(unittest.TestCase):
             mitte = a.crop((x0 + (x1 - x0) // 4, y0 + (y1 - y0) // 4, x1 - (x1 - x0) // 4, y1 - (y1 - y0) // 4))
             self.assertEqual(mitte.getextrema(), ((128, 128),) * 3, r)
 
+    def test_ohne_rahmen_nur_foto_ohne_text(self):
+        # «Ohne Rahmen» (2026-11-29): Foto füllt die ganze Karte, Kartentext wird nicht gedruckt
+        self.assertEqual(layout(W, H, "nur_foto")["foto"], (0, 0, W, H))
+        foto = Image.new("RGB", (900, 600), (128, 128, 128))
+        k = karte_zeichnen(foto, breite=W, hoehe=H, thema_name="minimal",
+                           zeile1="Lea & Noah", zeile2="14. Juni 2027", rahmen="nur_foto")
+        self.assertEqual(k.getextrema(), ((128, 128),) * 3)
+
     def test_unbekannter_rahmen_ist_klassisch(self):
         self.assertEqual(layout(W, H, "gibtsnicht"), layout(W, H, "klassisch"))
 
