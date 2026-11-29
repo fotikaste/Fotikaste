@@ -2,6 +2,14 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
+## 2026-11-29 – Go-live: Webseite öffentlich
+- `MAIL_TEST_MODE=false` online (Kunden erhalten ihre Mails); lokal und in den Browser-Tests bleibt der Testmodus fest an.
+- Indexierbar: Start, Fotobox, Preise, FAQ, Kontakt, Impressum, Datenschutz, AGB (Sitemap 8 Seiten). Unfertig und nicht verlinkt (erreichbar, noindex): Galerie, Über uns, Anlass- und Regionsseiten; Anlass-Karten führen zur Anfrage. Leere Produktangaben ausgeblendet; Fusszeile ohne Entwicklungshinweis.
+- Bauzaun abgebaut: Access-Anwendung schützt nur noch `fotikaste.ch/admin` und `fotikaste.ch/api/admin` (vom Inhaber geändert).
+- Von aussen geprüft (curl): öffentliche Seiten 200, `robots` = index, `/admin` und `/api/admin/*` (auch POST) → Access-Anmeldung, `/api/verfuegbarkeit` 404.
+- Roter Lauf #20/#21 (Browser-Test erwartete Testmodus, GitHub hat keine `.dev.vars`) → Testmodus im Teststart festgelegt; ohne `.dev.vars` lokal 74/74 grün; Lauf danach grün und veröffentlicht.
+- Offen: Google Search Console / Bing, echte Inhalte für die unfertigen Seiten, Produktangaben im Admin, 2 abgelehnte Testanfragen (FK-2026-0001/0002) in der Datenbank.
+
 ## 2026-11-29 – Kontaktdaten: Weiterleitung statt privater Adresse
 - Telefonnummer nicht mehr veröffentlicht (keine Pflicht nach UWG; Entscheid Inhaber).
 - Öffentliche Adresse und Reply-To jetzt `info@fotikaste.ch`: Cloudflare Email Routing leitet an das Postfach des Inhabers weiter (MX/SPF auf fotikaste.ch; Resend nutzt weiter `send.fotikaste.ch`).

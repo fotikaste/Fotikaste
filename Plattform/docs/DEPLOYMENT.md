@@ -45,7 +45,7 @@ Widget für `fotikaste.ch` anlegen. **Site Key** (öffentlich) steht direkt in d
 ## F – E-Mail: Resend (erledigt 2026-11-27)
 1. Konto (Free: 100 Mails/Tag), Domain `fotikaste.ch` (Region EU, Irland) – **bestätigt**. DNS in Cloudflare: CNAME `send` und `rsend` (nur DNS, nicht «proxied»), TXT `resend._domainkey` (DKIM), TXT `_dmarc` = `v=DMARC1; p=none;` (später auf `p=quarantine` verschärfen, wenn alles sauber läuft). Klick-/Öffnungs-Tracking bewusst aus.
 2. API-Key `fotikaste-worker` (nur «Sending access») → `npx wrangler secret put RESEND_API_KEY` ✔.
-3. `MAIL_TEST_RECIPIENT` (deine Adresse) als Secret ✔. In `wrangler.jsonc` → `vars`: `MAIL_FROM` = `"Fotikaste <buchung@fotikaste.ch>"`, `MAIL_TEST_MODE` = `"true"` ✔. **Erst nach der Abnahme** `MAIL_TEST_MODE` auf `"false"`.
+3. `MAIL_TEST_RECIPIENT` (deine Adresse) als Secret ✔. In `wrangler.jsonc` → `vars`: `MAIL_FROM` = `"Fotikaste <buchung@fotikaste.ch>"`, `MAIL_TEST_MODE` = `"true"` ✔. Seit Go-live 2026-11-29 `MAIL_TEST_MODE` = `"false"` (lokal/Tests weiter `true`).
 4. Mails empfangen (z. B. `info@fotikaste.ch`) ist noch nicht eingerichtet – später kostenlos über Cloudflare Email Routing.
 
 ## G – «Webseite aktualisieren» online (erledigt 2026-11-27)
@@ -59,7 +59,7 @@ Widget für `fotikaste.ch` anlegen. **Site Key** (öffentlich) steht direkt in d
    Der Ablauf bricht ab, solange `database_id` oder `ACCESS_AUD` fehlen oder `ENVIRONMENT` nicht `production` ist.
 2. Prüfen: `/admin` verlangt Google-Anmeldung · Testbuchung (Mails gehen nur an dich) · Kalender · Kundenkonto · «Webseite aktualisieren».
 3. Rechtstexte vervollständigen (Impressum: Name, Adresse, Kontakt in `brand.ts`; offene Punkte in AGB/Datenschutz) und **fachlich prüfen lassen**.
-4. Go-Live: `MAIL_TEST_MODE = "false"`, Testdaten löschen, Fusszeile «Entwicklungsversion» entfernen, fertige Seiten auf `indexable: true`.
+4. Go-Live (erledigt 2026-11-29, Bauzaun entfernt – Access nur noch /admin und /api/admin; Testdaten noch vorhanden): `MAIL_TEST_MODE = "false"`, Testdaten löschen, Fusszeile «Entwicklungsversion» entfernen, fertige Seiten auf `indexable: true`.
 5. Google Search Console und Bing Webmaster: Domain bestätigen (DNS-Eintrag), Sitemap `https://fotikaste.ch/sitemap.xml` einreichen.
 6. Danach Fotobox umstellen (`R2_MIGRATION.md`, Schritte 4–7) – nur nach deiner ausdrücklichen Freigabe.
 
