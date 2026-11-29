@@ -26,7 +26,8 @@ export const brand = {
   },
   contact: {
     email: "tim.jones@bluewin.ch" as string | null,
-    phone: "+41 79 812 07 73" as string | null,
+    // Telefon bewusst nicht veröffentlicht (Entscheid Inhaber 2026-11-29; im UWG keine Pflicht, E-Mail genügt).
+    phone: null as string | null,
     /** Geschäftsadresse für Impressum; im Google-Profil ausblendbar. */
     address: { street: "Kanalweg 2", postalCode: "8370", city: "Sirnach" } as null | { street: string; postalCode: string; city: string },
   },

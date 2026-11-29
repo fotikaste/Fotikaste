@@ -4,7 +4,7 @@ import { brand } from "../config/brand";
 const c = brand.contact;
 const tel = c.phone ? c.phone.replace(/\s+/g, "") : null;
 ---
-<ContentLayout path="/kontakt" eyebrow="Kontakt" heading="Wir freuen uns auf Ihre Nachricht" lead="Fragen zur Fotobox, zu einem Termin oder zu Ihrer Buchung? Schreiben oder rufen Sie uns an.">
+<ContentLayout path="/kontakt" eyebrow="Kontakt" heading="Wir freuen uns auf Ihre Nachricht" lead={`Fragen zur Fotobox, zu einem Termin oder zu Ihrer Buchung? ${c.phone ? "Schreiben oder rufen Sie uns an." : "Schreiben Sie uns – wir antworten schnellstmöglich."}`}>
   <div class="rechtstext">
     <p><strong>{brand.name}</strong>{brand.owner.name && <>, {brand.owner.name}</>}<br />
       {c.address && <>{c.address.street}, {c.address.postalCode} {c.address.city}</>}</p>

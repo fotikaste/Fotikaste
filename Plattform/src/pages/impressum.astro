@@ -12,7 +12,7 @@ const o = brand.owner, c = brand.contact;
       Rechtsform: <Offen wert={o.legalForm} was="Rechtsform" /><br />
       Adresse: {c.address ? <span>{c.address.street}, {c.address.postalCode} {c.address.city}</span> : <Offen wert={null} was="Geschäftsadresse" />}</p>
     <h2>Kontakt</h2>
-    <p>E-Mail: <Offen wert={c.email} was="E-Mail-Adresse" /><br />Telefon: <Offen wert={c.phone} was="Telefonnummer" /></p>
+    <p>E-Mail: <Offen wert={c.email} was="E-Mail-Adresse" />{c.phone && <><br />Telefon: {c.phone}</>}</p>
     {(o.uid || o.vatNumber) && <><h2>Registereinträge</h2><p>{o.uid && <>UID: {o.uid}<br /></>}{o.vatNumber && <>MWST-Nr.: {o.vatNumber}</>}</p></>}
     <h2>Haftung für Inhalte und Links</h2>
     <p>Die Inhalte dieser Webseite werden mit Sorgfalt erstellt. Für Richtigkeit, Vollständigkeit und Aktualität wird keine Gewähr übernommen. Für Inhalte externer Webseiten, auf die verlinkt wird, sind ausschliesslich deren Betreiber verantwortlich.</p>
