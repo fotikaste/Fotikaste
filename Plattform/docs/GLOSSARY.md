@@ -80,4 +80,6 @@ Ergänzt `Dokumente/GLOSSAR.md` (Fotobox). Je Begriff: Was? · Wozu? · Wo bei u
 | **Standardvertragsklauseln** | Mustervertrag mit festen Datenschutzregeln, wenn eine Firma nicht im DPF ist | Resend (im Auftragsbearbeitungsvertrag) |
 | **Richtpreis** | Unverbindlicher Preis, den das Anfrageformular berechnet | verbindlich ist erst der Betrag in der Bestätigung |
 | **Vormerkung** | Offene Anfrage, die im Admin sichtbar ist, aber noch keinen Tag belegt | wer zuerst bestätigt wird, erhält den Termin |
-| **Reply-To** | Antwortadresse einer Mail; «Antworten» geht dorthin statt an den Absender | Kundenantworten gehen an deine Bluewin-Adresse |
+| **Reply-To** | Antwortadresse einer Mail; «Antworten» geht dorthin statt an den Absender | Kundenantworten gehen an info@fotikaste.ch (weitergeleitet) |
+| **E-Mail-Weiterleitung (Email Routing)** | Adresse ohne eigenes Postfach; eingehende Mails werden an ein bestehendes Postfach weitergereicht | info@fotikaste.ch → Bluewin, gratis bei Cloudflare |
+| **MX-Eintrag** | DNS-Wegweiser, der sagt, welcher Server Mails für eine Domain annimmt | fotikaste.ch → Mailserver von Cloudflare |

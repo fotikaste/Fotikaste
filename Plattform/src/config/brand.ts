@@ -25,7 +25,8 @@ export const brand = {
     vatNumber: null as string | null,     // MWST-Nummer, falls MWST-pflichtig
   },
   contact: {
-    email: "tim.jones@bluewin.ch" as string | null,
+    // info@ ist eine Weiterleitung (Cloudflare Email Routing, 2026-11-29) ins Postfach des Inhabers; die private Adresse bleibt verborgen.
+    email: "info@fotikaste.ch" as string | null,
     // Telefon bewusst nicht veröffentlicht (Entscheid Inhaber 2026-11-29; im UWG keine Pflicht, E-Mail genügt).
     phone: null as string | null,
     /** Geschäftsadresse für Impressum; im Google-Profil ausblendbar. */
