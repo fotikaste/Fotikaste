@@ -76,14 +76,14 @@ export async function eventsSeite(env: Env, u: AdminUser, url: URL): Promise<str
   ).all<{ id: string; name: string; event_day: string; status: string; retention_until: string; geraet: string | null; number: string | null; fotos: number }>();
   const zeilen = e.results.map((x) => `<tr><td><a href="/admin/events/${esc(x.id)}"><b>${esc(x.name)}</b></a>${x.number ? `<br><span class="klein">${esc(x.number)}</span>` : ""}</td>
     <td>${esc(datumCh(x.event_day))}</td><td>${esc(EVSTATUS[x.status] ?? x.status)}</td><td>${esc(x.geraet ?? "–")}</td><td class="zahl">${x.fotos}</td><td>${esc(datumCh(x.retention_until))}</td></tr>`).join("");
-  const inhalt = `<p class="klein">Ein Event entsteht aus einer Buchung (Buchungsdetail → «Event anlegen») oder hier ohne Buchung, z. B. für Tests.</p>
+  const inhalt = `<p class="klein">Ein Event entsteht automatisch, wenn du eine Anfrage bestätigst (Status «geplant»). Am Anlasstag in der Buchung oder hier auf «Aktivieren» drücken – ein vorher aktives Event derselben Fotobox wird dabei abgeschlossen. Unten: Event ohne Buchung, z. B. für Tests.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Events"><table><thead><tr><th>Event</th><th>Datum</th><th>Status</th><th>Gerät</th><th class="zahl">Fotos</th><th>Online bis</th></tr></thead>
 <tbody>${zeilen || '<tr><td colspan="6" class="klein">Noch keine Events.</td></tr>'}</tbody></table></div>
 <h2>Event ohne Buchung</h2>${await eventFormular(env, null, "", "")}`;
   return rahmen(u, "Events", "/admin/events", inhalt, url);
 }
 
-async function geraeteOptionen(env: Env, gewaehlt: string | null) {
+export async function geraeteOptionen(env: Env, gewaehlt: string | null) {
   const g = await env.DB.prepare("SELECT id, name FROM devices WHERE active = 1 ORDER BY name").all<{ id: string; name: string }>();
   return `<option value="">– noch keins –</option>${g.results.map((d) => `<option value="${esc(d.id)}"${d.id === gewaehlt ? " selected" : ""}>${esc(d.name)}</option>`).join("")}`;
 }
@@ -94,6 +94,28 @@ export async function eventFormular(env: Env, bookingId: string | null, name: st
   <div><label for="ed">Eventtag</label><input id="ed" type="date" name="tag" value="${esc(tag)}" required></div>
   <div><label for="eg">Fotobox</label><select id="eg" name="geraet">${await geraeteOptionen(env, null)}</select></div>
   <div style="align-self:end"><button>Event anlegen</button></div></div></form>`;
+}
+
+/** Name des automatisch angelegten Events: Firma oder Kontaktname der Buchung (2–80 Zeichen, sonst die Buchungsnummer). */
+export function eventNameAusBuchung(b: { number: string; contact_name: string; contact_company?: string | null }): string {
+  const name = (b.contact_company?.trim() || b.contact_name.trim()).slice(0, 80);
+  return name.length >= 2 ? name : b.number;
+}
+
+/**
+ * Beim Bestätigen einer Anfrage: Event (Status «geplant») gleich mit anlegen – als Anweisung für den batch() des Bestätigens.
+ * Läuft nur, solange die Buchung noch eine Anfrage ist und es noch kein Event zu ihr gibt (kein Doppel, bei Fehler alles zurück).
+ * Gibt es genau eine aktive Fotobox, wird sie gleich zugewiesen; sonst wählt der Inhaber sie vor dem Aktivieren.
+ */
+export async function eventBeimBestaetigen(env: Env, b: { id: string; number: string; contact_name: string; contact_company?: string | null; event_day: string }): Promise<D1PreparedStatement> {
+  const geraete = await env.DB.prepare("SELECT id FROM devices WHERE active = 1 LIMIT 2").all<{ id: string }>();
+  const geraet = geraete.results.length === 1 ? geraete.results[0]!.id : null;
+  const s = await einstellungen(env);
+  return env.DB.prepare(
+    `INSERT INTO events (id, booking_id, device_id, name, event_day, retention_until)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM bookings WHERE id = ?2 AND status = 'request')
+       AND NOT EXISTS (SELECT 1 FROM events WHERE booking_id = ?2)`,
+  ).bind(zufallsId(), b.id, geraet, eventNameAusBuchung(b), b.event_day, plusTage(b.event_day, Number(s.gallery_retention_days ?? 30)));
 }
 
 export async function eventAnlegen(env: Env, u: AdminUser, form: Map<string, string>): Promise<{ id: string } | Fehler> {
@@ -140,7 +162,11 @@ export async function eventStatus(env: Env, u: AdminUser, id: string, ziel: "act
   if (!erlaubt[ziel]!.includes(e.status)) return f(409, "status", "Dieser Statuswechsel ist nicht möglich.");
   if (ziel === "active" && !e.device_id) return f(400, "geraet", "Bitte zuerst eine Fotobox zuweisen.");
   try {
-    await env.DB.prepare("UPDATE events SET status = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1").bind(id, ziel).run();
+    await env.DB.batch([
+      // Ein Knopfdruck genügt: Das bisher aktive Event derselben Fotobox wird abgeschlossen (offline entstandene Fotos dürfen noch ankommen)
+      ...(ziel === "active" ? [env.DB.prepare("UPDATE events SET status = 'closed', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE device_id = ?1 AND status = 'active' AND id != ?2").bind(e.device_id, id)] : []),
+      env.DB.prepare("UPDATE events SET status = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1").bind(id, ziel),
+    ]);
   } catch (err) {
     if (String(err).includes("UNIQUE")) return f(409, "aktiv", "Diese Fotobox hat schon ein aktives Event. Bitte jenes zuerst abschliessen.");
     throw err;

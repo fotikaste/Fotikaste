@@ -73,15 +73,17 @@ describe("Geräte und Rechte", () => {
     const r = await geraet(box.token, "/uploads", { json: { client_photo_id: "abcdefgh1", token_hash: sha("x"), web: { bytes: 10, sha256: sha("a") }, thumb: { bytes: 10, sha256: sha("b") } } });
     expect(r.status).toBe(409);
   });
-  it("Event aktivieren; zweites aktives Event für dieselbe Fotobox abgelehnt", async () => {
+  it("Event aktivieren; ein weiteres aktivieren schliesst das bisherige derselben Fotobox ab (nie zwei aktive)", async () => {
     eventId = await neuesEvent("Testevent A", box.id);
     expect((await admin(`/admin/events/${eventId}/aktivieren`, {})).status).toBe(303);
     const zweites = await neuesEvent("Testevent B", box.id);
-    const r = await admin(`/admin/events/${zweites}/aktivieren`, {});
-    expect(r.status).toBe(409);
-    expect(await r.text()).toContain("schon ein aktives Event");
-    const c = (await (await geraet(box.token, "/config")).json()) as { event: { id: string } };
-    expect(c.event.id).toBe(eventId);
+    expect((await admin(`/admin/events/${zweites}/aktivieren`, {})).status).toBe(303);
+    const status = async (id: string) => (await (await db()).prepare("SELECT status FROM events WHERE id = ?1").bind(id).first<{ status: string }>())?.status;
+    expect([await status(eventId), await status(zweites)]).toEqual(["closed", "active"]);
+    expect(((await (await geraet(box.token, "/config")).json()) as { event: { id: string } }).event.id).toBe(zweites);
+    // zurück auf A (für die folgenden Tests)
+    expect((await admin(`/admin/events/${eventId}/aktivieren`, {})).status).toBe(303);
+    expect([await status(eventId), await status(zweites)]).toEqual(["active", "closed"]);
   });
 });
 

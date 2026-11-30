@@ -6,7 +6,7 @@ import { heuteZurich } from "../lib/datum";
 import { esc } from "../lib/http";
 import { chf } from "../lib/preis";
 import { chfFeld, rahmen, STATUS, zeit } from "./layout";
-import { eventFormular } from "./fotobox";
+import { eventFormular, geraeteOptionen } from "./fotobox";
 import { buchungFinanzTeil } from "./finanzen";
 import { konflikte } from "./buchungen";
 
@@ -143,8 +143,17 @@ ${schreiben ? `<form method="post" action="${basis}/notiz"><div class="felder"><
 
 async function eventTeil(env: Env, u: AdminUser, b: Record<string, unknown>): Promise<string> {
   if (!u.permissions.includes("devices:manage") || !["confirmed", "completed"].includes(String(b.status))) return "";
-  const ev = await env.DB.prepare("SELECT id, name FROM events WHERE booking_id = ?1").bind(b.id).first<{ id: string; name: string }>();
-  if (ev) return `<h2>Galerie</h2><p><a href="/admin/events/${esc(ev.id)}">${esc(ev.name)}</a></p>`;
+  const ev = await env.DB.prepare("SELECT e.id, e.name, e.status, d.name AS geraet FROM events e LEFT JOIN devices d ON d.id = e.device_id WHERE e.booking_id = ?1")
+    .bind(b.id).first<{ id: string; name: string; status: string; geraet: string | null }>();
+  if (ev) {
+    // Event wurde beim Bestätigen angelegt: hier direkt aktivieren (am Anlasstag)
+    const aktivierbar = ["planned", "closed"].includes(ev.status);
+    const knopf = aktivierbar && ev.geraet
+      ? `<form class="zeile" method="post" action="/admin/events/${esc(ev.id)}/aktivieren"><button class="haupt">Aktivieren (Uploads an)</button></form>`
+      : aktivierbar ? `<form method="post" action="/admin/events/${esc(ev.id)}/geraet"><div class="felder"><div><label for="bg">Fotobox für dieses Event</label><select id="bg" name="geraet">${await geraeteOptionen(env, null)}</select></div><div style="align-self:end"><button>Zuweisen</button></div></div></form><p class="klein">Danach kann das Event aktiviert werden.</p>` : "";
+    const status = { planned: "geplant", active: "aktiv (Uploads)", closed: "abgeschlossen", archived: "archiviert" }[ev.status] ?? ev.status;
+    return `<h2>Galerie</h2><p><a href="/admin/events/${esc(ev.id)}">${esc(ev.name)}</a> <span class="pill">${esc(status)}</span>${ev.geraet ? ` <span class="klein">· ${esc(ev.geraet)}</span>` : ""}</p>${knopf}`;
+  }
   return `<h2>Galerie</h2>${await eventFormular(env, String(b.id), `${String(b.contact_name)} ${datumCh(String(b.event_day))}`.slice(0, 80), String(b.event_day))}`;
 }
 

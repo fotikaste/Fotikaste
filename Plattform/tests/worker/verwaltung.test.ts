@@ -108,6 +108,40 @@ describe("Buchungen ändern", () => {
     expect((await form(`/admin/buchungen/${a}/termin`, { event: "2027-09-30", start: "2027-09-22", ende: "2027-09-23" })).status).toBe(400);
   });
 
+  it("Bestätigen legt das Galerie-Event an; Verschieben zieht mit; Storno entfernt es; Aktivieren per Knopf", async () => {
+    const d = await db();
+    const ev = async (bid: string) => d.prepare("SELECT * FROM events WHERE booking_id = ?1").bind(bid).first<Record<string, string | null>>();
+    const id = await anfrage("2028-03-06", "2028-03-06", "Lea Muster", "lea.muster@example.ch");
+    expect(await ev(id)).toBeNull();                                         // Anfrage allein legt nichts an
+    expect((await bestaetige(id)).status).toBe(200);
+    const e = (await ev(id))!;
+    expect(e).toMatchObject({ name: "Lea Muster", event_day: "2028-03-06", status: "planned" });
+    const geraete = (await d.prepare("SELECT id FROM devices WHERE active = 1").all<{ id: string }>()).results;
+    expect(e.device_id).toBe(geraete.length === 1 ? geraete[0]!.id : null);   // genau eine Fotobox → gleich zugewiesen
+    expect((await bestaetige(id)).status).toBe(409);                         // zweites Bestätigen: kein zweites Event
+    expect((await d.prepare("SELECT COUNT(*) AS n FROM events WHERE booking_id = ?1").bind(id).first<{ n: number }>())?.n).toBe(1);
+
+    expect((await form(`/admin/buchungen/${id}/termin`, { event: "2028-03-07", start: "2028-03-07", ende: "2028-03-07" })).status).toBe(303);
+    expect((await ev(id))?.event_day).toBe("2028-03-07");
+
+    // Buchungsseite: Event mit Knopf «Aktivieren»; zwei Events derselben Fotobox → das ältere wird abgeschlossen
+    await d.prepare("INSERT INTO devices (id, name) VALUES ('d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1', 'Box Auto-Event')").run();
+    const zweite = await buche("2028-03-13", "2028-03-13", "Mia Muster", "mia.muster@example.ch");
+    for (const bid of [id, zweite]) await d.prepare("UPDATE events SET device_id = 'd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1' WHERE booking_id = ?1").bind(bid).run();
+    const t = await (await seite(`/admin/buchungen/${id}`)).text();
+    expect(t).toContain(`/admin/events/${e.id}/aktivieren`);
+    expect((await form(`/admin/events/${e.id}/aktivieren`, {})).status).toBe(303);
+    const e2 = (await ev(zweite))!;
+    expect((await form(`/admin/events/${e2.id}/aktivieren`, {})).status).toBe(303);
+    expect([(await ev(id))?.status, (await ev(zweite))?.status]).toEqual(["closed", "active"]);
+
+    // Storno: ungenutztes, geplantes Event fällt weg
+    const dritte = await buche("2028-03-20", "2028-03-20", "Noa Muster", "noa.muster@example.ch");
+    expect(await ev(dritte)).not.toBeNull();
+    expect((await form(`/admin/buchungen/${dritte}/stornieren`, {})).status).toBe(303);
+    expect(await ev(dritte)).toBeNull();
+  });
+
   it("Positionen: Zusatz und Rabatt ändern das Total, Verlauf vollständig", async () => {
     const id = await buche("2027-10-04", "2027-10-04");
     expect((await form(`/admin/buchungen/${id}/position`, { text: "Zusätzlicher Miettag", menge: "2", preis_chf: "45.00" })).status).toBe(303);

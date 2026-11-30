@@ -7,6 +7,7 @@ import { belegungDerBuchung, datumCh, waehleSlots, ZAHLUNG_TEXT, type Fehler } f
 import { zufallsId } from "../lib/id";
 import { mailEinreihen } from "../lib/mail";
 import { chf } from "../lib/preis";
+import { eventBeimBestaetigen } from "./fotobox";
 
 export interface BuchungZeile {
   id: string; number: string; status: string; contact_name: string; contact_email: string; event_day: string; start_day: string; end_day: string;
@@ -47,7 +48,7 @@ export async function konflikte(env: Env, b: { id: string; start_day: string; en
 
 /** Anfrage bestätigen: belegt die Tage fest (atomar, UNIQUE verhindert Doppelbuchung). Ist der Preis offen (Fahrtkosten), muss der Betrag angegeben werden. */
 export async function bestaetige(env: Env, u: AdminUser, id: string, fahrtRappen: unknown, origin: string): Promise<{ status: string } | Fehler> {
-  const b = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?1").bind(id).first<BuchungZeile & { event_day: string; zone_id: number | null }>();
+  const b = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?1").bind(id).first<BuchungZeile & { event_day: string; zone_id: number | null; contact_company: string | null }>();
   if (!b || b.status !== "request") return NICHT_ANFRAGE;
   let total = b.total_rappen;
   const stmts: D1PreparedStatement[] = [];
@@ -74,6 +75,8 @@ export async function bestaetige(env: Env, u: AdminUser, id: string, fahrtRappen
       [`Lieferung und Abholung (bestätigt)`, fahrtRappen]));
   }
   stmts.push(
+    // Galerie-Event gleich mit anlegen (geplant) – der Inhaber muss es am Anlass nur noch aktivieren
+    await eventBeimBestaetigen(env, b),
     mit("INSERT INTO booking_history (booking_id, actor, field, old_value, new_value) SELECT ?99, ?1, 'status', 'request', 'confirmed'", [u.email]),
     mailEinreihen(env, {
       dedupeKey: `buchung:${id}:bestaetigt`, to: b.contact_email, subject: `Buchungsbestätigung ${b.number} – ${brand.name}`,

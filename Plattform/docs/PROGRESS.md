@@ -2,7 +2,13 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
-## 2026-11-30 – Kundenkonto: alle Fotos, mit und ohne Rahmen (nur lokal, nicht veröffentlicht)
+## 2026-11-30 – Event entsteht beim Bestätigen (nur lokal, nicht veröffentlicht)
+- «Anfrage bestätigen» legt im selben atomaren `batch()` das Galerie-Event an (Status «geplant», Name = Firma oder Kontaktname, Eventtag, Löschdatum). Genau eine aktive Fotobox → gleich zugewiesen; sonst Auswahl direkt in der Buchung.
+- Buchungsseite zeigt das Event mit Knopf «Aktivieren (Uploads an)». Aktivieren schliesst ein bisher aktives Event derselben Fotobox ab (statt Fehlermeldung); offline entstandene Fotos dürfen dort weiter ankommen.
+- Termin verschieben zieht ein geplantes Event mit; Storno entfernt ein geplantes Event ohne Fotos.
+- Geprüft: Vitest 132/132, Playwright 74/74, Build ok; lokal im Admin: bestätigen → Event «geplant» → Fotobox zuweisen → Aktivieren → vorheriges Event «abgeschlossen».
+
+## 2026-11-30 – Kundenkonto: alle Fotos, mit und ohne Rahmen (veröffentlicht 30.11., Pi umgestellt)
 - Migration `0008_foto_art.sql`: Spalte `photos.art` (`karte` | `foto`). Pro Fotobox-Sitzung zwei Bilder: Postkarte (Gäste-Link, Hash des Tokens) und Foto ohne Rahmen (Hash von Token + `:foto`).
 - `/api/device/v1/config` liefert zusätzlich `auftragsnummer` (Nummer der Buchung des aktiven Events) → die Fotobox benennt ihren Event-Ordner damit.
 - Gäste-Seite `/f/<token>` zeigt beide Bilder (`/bild`, `/foto`); Kundenkonto zeigt «Postkarten» und «Fotos ohne Rahmen» getrennt.

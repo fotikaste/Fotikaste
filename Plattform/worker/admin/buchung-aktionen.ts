@@ -6,7 +6,7 @@ import type { Env } from "../env";
 import type { AdminUser } from "../lib/auth";
 import { brand } from "../../src/config/brand";
 import { protokolliere } from "../lib/audit";
-import { datumCh, type Fehler } from "../lib/buchung";
+import { datumCh, einstellungen, type Fehler } from "../lib/buchung";
 import { istTag, plusTage, tageVonBis, tageZwischen } from "../lib/datum";
 import { mailEinreihen } from "../lib/mail";
 import { chf } from "../lib/preis";
@@ -35,7 +35,11 @@ export async function setzeStatus(env: Env, u: AdminUser, id: string, ziel: "can
   if (!erlaubt.includes(b.status)) return f(409, "status", `Eine Buchung mit Status «${b.status}» kann nicht ${ziel === "cancelled" ? "storniert" : "abgeschlossen"} werden.`);
   const stmts = [
     verlauf(env, id, u.email, "status", b.status, ziel),
-    ...(ziel === "cancelled" ? [env.DB.prepare("DELETE FROM allocations WHERE booking_id = ?1").bind(id)] : []),
+    ...(ziel === "cancelled" ? [
+      env.DB.prepare("DELETE FROM allocations WHERE booking_id = ?1").bind(id),
+      // Automatisch angelegtes, noch ungenutztes Event fällt weg (Events mit Fotos bleiben, die verwaltet der Inhaber)
+      env.DB.prepare("DELETE FROM events WHERE booking_id = ?1 AND status = 'planned' AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.event_id = events.id)").bind(id),
+    ] : []),
     ...(ziel === "cancelled" && kundeInformieren ? [mailEinreihen(env, {
       dedupeKey: `buchung:${id}:storniert`, to: b.contact_email, subject: `Stornierung ${b.number} – ${brand.name}`,
       text: `Guten Tag ${b.contact_name}\n\nIhre Buchung ${b.number} für den ${datumCh(b.event_day)} ist storniert.\nDetails im Kundenkonto: ${origin}/konto\n\nFreundliche Grüsse\n${brand.name}`,
@@ -74,6 +78,9 @@ export async function verschiebe(env: Env, u: AdminUser, id: string, event: stri
       env.DB.prepare("DELETE FROM allocation_days WHERE allocation_id = ?1").bind(alloc.id),
       ...[...tage, ...liefer].map(([res, day]) => env.DB.prepare("INSERT INTO allocation_days (allocation_id, resource_id, day, slot) VALUES (?1, ?2, ?3, 1)").bind(alloc.id, res, day)),
       env.DB.prepare(`UPDATE bookings SET event_day = ?2, start_day = ?3, end_day = ?4, ${aktualisiert} WHERE id = ?1`).bind(id, event, start, ende),
+      // Noch nicht aktiviertes Galerie-Event zieht mit (Tag und Löschdatum)
+      env.DB.prepare(`UPDATE events SET event_day = ?2, retention_until = ?3, ${aktualisiert} WHERE booking_id = ?1 AND status = 'planned'`)
+        .bind(id, event, plusTage(event, Number((await einstellungen(env)).gallery_retention_days ?? 30))),
       verlauf(env, id, u.email, "termin", `${b.event_day} (${b.start_day}–${b.end_day})`, `${event} (${start}–${ende})`),
     ]);
   } catch (e) {
