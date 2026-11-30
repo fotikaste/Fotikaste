@@ -79,3 +79,6 @@
 | **Rollenzähler** | Eigene Zählung der Bilder auf der Papierrolle: Stand beim Einlegen minus gedruckte Abzüge | «noch ca. 390 Bilder» |
 | **Fotikaste-Plattform** | Eigene Webseite/Verwaltung; nimmt die Fotos der Fotobox entgegen | Betriebsseite → Online-Speicher «Fotikaste-Plattform» |
 | **Geräte-Token** | Schlüssel nur für diese Fotobox; darf ausschliesslich Fotos zum zugewiesenen Event hochladen | ersetzt den R2-Schlüssel auf der Fotobox |
+| **Auftragsnummer** | Nummer der Buchung auf der Webseite | FK-2026-0012; steht im Namen des Fotobox-Ordners |
+| **Magic Link** | Einmal-Anmeldelink per E-Mail statt Passwort (15 Minuten gültig) | Kunde öffnet damit sein Kundenkonto und sieht die Fotos |
+| **Kundenkonto** | Bereich der Webseite, in dem der Kunde seine Buchungen und Event-Fotos sieht | fotikaste.ch/konto |

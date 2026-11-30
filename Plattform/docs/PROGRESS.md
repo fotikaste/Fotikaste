@@ -2,6 +2,13 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
+## 2026-11-30 – Kundenkonto: alle Fotos, mit und ohne Rahmen (nur lokal, nicht veröffentlicht)
+- Migration `0008_foto_art.sql`: Spalte `photos.art` (`karte` | `foto`). Pro Fotobox-Sitzung zwei Bilder: Postkarte (Gäste-Link, Hash des Tokens) und Foto ohne Rahmen (Hash von Token + `:foto`).
+- `/api/device/v1/config` liefert zusätzlich `auftragsnummer` (Nummer der Buchung des aktiven Events) → die Fotobox benennt ihren Event-Ordner damit.
+- Gäste-Seite `/f/<token>` zeigt beide Bilder (`/bild`, `/foto`); Kundenkonto zeigt «Postkarten» und «Fotos ohne Rahmen» getrennt.
+- Geprüft: Vitest 131/131, Playwright 74/74, `npm run build` ok; lokal Ende-zu-Ende mit Laptop-Fotobox (simulierte Kamera) → lokale Plattform → Kundenkonto per Magic Link (Mail im Testmodus) → beide Bilder sichtbar.
+- **Nicht** online: Push/Deploy und Umstellung des Pi nur nach Freigabe des Inhabers.
+
 ## 2026-11-29 – Go-live: Webseite öffentlich
 - `MAIL_TEST_MODE=false` online (Kunden erhalten ihre Mails); lokal und in den Browser-Tests bleibt der Testmodus fest an.
 - Indexierbar: Start, Fotobox, Preise, FAQ, Kontakt, Impressum, Datenschutz, AGB (Sitemap 8 Seiten). Unfertig und nicht verlinkt (erreichbar, noindex): Galerie, Über uns, Anlass- und Regionsseiten; Anlass-Karten führen zur Anfrage. Leere Produktangaben ausgeblendet; Fusszeile ohne Entwicklungshinweis.

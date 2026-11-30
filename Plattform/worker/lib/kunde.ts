@@ -99,16 +99,20 @@ export async function buchungenVon(env: Env, customerId: string) {
   const bezahlt = await env.DB.prepare("SELECT z.booking_id, SUM(z.amount_rappen) AS summe FROM payments z JOIN bookings b ON b.id = z.booking_id WHERE b.customer_id = ?1 GROUP BY z.booking_id")
     .bind(customerId).all<{ booking_id: string; summe: number }>();
   const fotos = await env.DB.prepare(
-    `SELECT e.booking_id, e.name, e.retention_until, p.id FROM events e JOIN bookings b ON b.id = e.booking_id
+    `SELECT e.booking_id, e.name, e.retention_until, p.id, p.art FROM events e JOIN bookings b ON b.id = e.booking_id
      JOIN photos p ON p.event_id = e.id AND p.status = 'ready'
      WHERE b.customer_id = ?1 AND e.status != 'archived' ORDER BY COALESCE(p.taken_at, p.created_at)`,
-  ).bind(customerId).all<{ booking_id: string; name: string; retention_until: string; id: string }>();
+  ).bind(customerId).all<{ booking_id: string; name: string; retention_until: string; id: string; art: string }>();
   return {
     kunde,
     buchungen: b.results.map(({ id, ...x }) => ({
       galerie: (() => {
         const eigene = fotos.results.filter((f) => f.booking_id === id);
-        return eigene.length ? { name: eigene[0]!.name, online_bis: eigene[0]!.retention_until, fotos: eigene.map((f) => f.id) } : null;
+        // fotos = Postkarten (mit Rahmen), ohne_rahmen = dieselben Aufnahmen ohne Rahmen
+        return eigene.length ? {
+          name: eigene[0]!.name, online_bis: eigene[0]!.retention_until,
+          fotos: eigene.filter((f) => f.art !== "foto").map((f) => f.id), ohne_rahmen: eigene.filter((f) => f.art === "foto").map((f) => f.id),
+        } : null;
       })(),
       ...x,
       positionen: pos.results.filter((p) => p.booking_id === id).map(({ booking_id: _, ...p }) => p),

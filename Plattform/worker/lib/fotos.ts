@@ -40,6 +40,8 @@ export interface Anmeldung {
   client_photo_id: string;
   token_hash: string;
   taken_at: string | null;
+  /** karte = Postkarte mit Rahmen (Gäste-Link), foto = Foto ohne Rahmen (gleiche Sitzung) */
+  art: "karte" | "foto";
   web: { bytes: number; sha256: string };
   thumb: { bytes: number; sha256: string };
 }
@@ -50,6 +52,7 @@ export function leseAnmeldung(x: unknown, maxWeb: number, maxThumb: number): Anm
   if (o.event_id !== null && o.event_id !== undefined && !(typeof o.event_id === "string" && /^[0-9a-f]{32}$/.test(o.event_id))) return "event_id ungültig";
   if (typeof o.client_photo_id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(o.client_photo_id)) return "client_photo_id ungültig";
   if (typeof o.token_hash !== "string" || !HEX64.test(o.token_hash)) return "token_hash ungültig";
+  if (o.art !== undefined && o.art !== "karte" && o.art !== "foto") return "art ungültig (karte oder foto)";
   const taken = typeof o.taken_at === "string" && !Number.isNaN(Date.parse(o.taken_at)) ? new Date(o.taken_at).toISOString() : null;
   for (const [k, max] of [["web", maxWeb], ["thumb", maxThumb]] as const) {
     const b = v(k).bytes;
@@ -58,6 +61,7 @@ export function leseAnmeldung(x: unknown, maxWeb: number, maxThumb: number): Anm
   }
   return {
     event_id: (o.event_id as string | undefined) ?? null, client_photo_id: o.client_photo_id, token_hash: o.token_hash, taken_at: taken,
+    art: (o.art as "karte" | "foto" | undefined) ?? "karte",
     web: { bytes: v("web").bytes as number, sha256: v("web").sha256 as string },
     thumb: { bytes: v("thumb").bytes as number, sha256: v("thumb").sha256 as string },
   };
@@ -100,9 +104,9 @@ export async function meldeAn(env: Env, deviceId: string, a: Anmeldung, jetzt = 
   if (!(await reserviere(env, res, a.web.bytes + a.thumb.bytes, 3600, jetzt))) return f(507, "speicher_voll", "Speichergrenze erreicht. Die Fotobox behält das Foto und versucht es später.");
   try {
     await env.DB.prepare(
-      `INSERT INTO photos (id, event_id, device_id, client_photo_id, token_hash, web_key, thumb_key, web_bytes, thumb_bytes, web_sha256, thumb_sha256, reservation_id, taken_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
-    ).bind(id, ev.id, deviceId, a.client_photo_id, a.token_hash, schluessel(ev.id, id, "web"), schluessel(ev.id, id, "thumb"), a.web.bytes, a.thumb.bytes, a.web.sha256, a.thumb.sha256, res, a.taken_at).run();
+      `INSERT INTO photos (id, event_id, device_id, client_photo_id, token_hash, web_key, thumb_key, web_bytes, thumb_bytes, web_sha256, thumb_sha256, reservation_id, taken_at, art)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+    ).bind(id, ev.id, deviceId, a.client_photo_id, a.token_hash, schluessel(ev.id, id, "web"), schluessel(ev.id, id, "thumb"), a.web.bytes, a.thumb.bytes, a.web.sha256, a.thumb.sha256, res, a.taken_at, a.art).run();
   } catch (e) {
     await gibFrei(env, res);
     if (String(e).includes("UNIQUE")) return f(409, "doppelt", "Gleichzeitige Anmeldung desselben Fotos – bitte erneut versuchen.");

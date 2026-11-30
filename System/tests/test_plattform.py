@@ -37,6 +37,8 @@ class FalschePlattform(BaseHTTPRequestHandler):
 
     def _ok(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            # Inhalt trotzdem lesen – sonst bricht Windows die Verbindung ab, bevor der Client die 401 sieht
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self._antwort(401, {"text": "Geräte-Token fehlt oder ungültig."})
             return False
         return True

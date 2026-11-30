@@ -52,6 +52,7 @@ STANDARD_EINSTELLUNGEN = {
     "plattform_token": "",             # Geräte-Token aus dem Plattform-Admin (geheim, nie an den Browser)
     "plattform_event_id": "",          # zuletzt bekanntes aktives Event (für Fotos, die offline entstehen)
     "plattform_event_name": "",
+    "galerie_alle_fotos": True,        # Plattform: jedes Foto hochladen (Kundenkonto des Veranstalters), nicht nur «Aufs Handy»
     # Cloudflare R2 – Werte aus dem Cloudflare-Dashboard (Geheimnis nie anzeigen/zurückgeben!)
     "r2_konto_id": "",
     "r2_bucket": "",
@@ -121,6 +122,18 @@ def neue_id(prefix: str) -> str:
     return f"{prefix}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
 
+def ordnername(vid: str, auftragsnummer: str, name: str) -> str:
+    """Ordner einer Veranstaltung: «<Auftragsnummer>_<Name>_<Kennung>», z. B.
+    FK-2026-0012_Hochzeit-Lea-und-Noah_V-20261130-190512-ab12cd. Die Kennung am Ende macht ihn immer
+    eindeutig (zwei Anlässe mit gleichem Namen werden so nie vermischt). Nur sichere Zeichen."""
+    def sauber(t: str, laenge: int) -> str:
+        t = t.replace("&", " und ")
+        t = "".join(c if c.isalnum() else "-" for c in t)
+        return "-".join(x for x in t.split("-") if x)[:laenge].strip("-")
+    teile = [sauber(auftragsnummer, 30), sauber(name, 60), vid]
+    return "_".join(t for t in teile if t)
+
+
 class Store:
     def __init__(self, db_pfad: Path):
         db_pfad.parent.mkdir(parents=True, exist_ok=True)
@@ -148,6 +161,14 @@ class Store:
             self._q("ALTER TABLE veranstaltungen ADD COLUMN karte_zeile2 TEXT NOT NULL DEFAULT ''")
         if "karte_zeile2_aus" not in spalten:
             self._q("ALTER TABLE veranstaltungen ADD COLUMN karte_zeile2_aus INTEGER NOT NULL DEFAULT 0")
+        # Verknüpfung mit der Webseite (2026-11-30): Auftragsnummer, Plattform-Event, eigener Ordnername.
+        # ordner leer = alte Veranstaltung → Ordner heisst wie die Kennung (V-…), wird nie umbenannt.
+        for spalte in ("auftragsnummer", "plattform_event_id", "ordner"):
+            if spalte not in spalten:
+                self._q(f"ALTER TABLE veranstaltungen ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
+        if "original" not in {r["name"] for r in self._q("PRAGMA table_info(uploads)")}:
+            # Foto ohne Rahmen zum Upload (nur Plattform); leer = nur die Postkarte
+            self._q("ALTER TABLE uploads ADD COLUMN original TEXT NOT NULL DEFAULT ''")
 
     def schliessen(self):
         with self._lock:
@@ -197,15 +218,23 @@ class Store:
         v["thema"] = v.get("thema") or self.einstellung("thema")
         return v
 
-    def neue_veranstaltung(self, anlass, namen, datum_text, thema=None, aktiv=False) -> dict:
+    def neue_veranstaltung(self, anlass, namen, datum_text, thema=None, aktiv=False,
+                           auftragsnummer="", plattform_event_id="") -> dict:
         vid = neue_id("V")
+        ordner = ordnername(vid, auftragsnummer, f"{anlass} {namen}")
         with self._lock:
             if aktiv:
                 self._q("UPDATE veranstaltungen SET aktiv=0")
-            self._q("INSERT INTO veranstaltungen (id, anlass, namen, datum_text, erstellt, aktiv, thema) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (vid, anlass, namen, datum_text, jetzt(), int(aktiv), thema or self.einstellung("thema")))
+            self._q("INSERT INTO veranstaltungen (id, anlass, namen, datum_text, erstellt, aktiv, thema, "
+                    "auftragsnummer, plattform_event_id, ordner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (vid, anlass, namen, datum_text, jetzt(), int(aktiv), thema or self.einstellung("thema"),
+                     auftragsnummer, plattform_event_id, ordner))
         return self.veranstaltung(vid)
+
+    def verknuepfe_veranstaltung(self, vid, auftragsnummer, plattform_event_id):
+        """Auftragsnummer/Plattform-Event nachträglich setzen. Der Ordner bleibt (Dateien nie verschieben)."""
+        self._q("UPDATE veranstaltungen SET auftragsnummer=?, plattform_event_id=? WHERE id=?",
+                (auftragsnummer, plattform_event_id, vid))
 
     def veranstaltung(self, vid):
         row = self._q("SELECT * FROM veranstaltungen WHERE id=?", (vid,)).fetchone()
@@ -295,7 +324,7 @@ class Store:
 
     # ---------- Uploads in die Online-Galerie ----------
     # status: wartend (noch nicht online) | online | fehlgeschlagen (nach vielen Versuchen)
-    def upload_anlegen(self, sitzung_id, veranstaltung_id, datei, schluessel, url) -> dict:
+    def upload_anlegen(self, sitzung_id, veranstaltung_id, datei, schluessel, url, original="") -> dict:
         """Pro Sitzung höchstens ein Upload – ein zweiter Wunsch liefert den bestehenden zurück."""
         with self._lock:
             row = self._q("SELECT * FROM uploads WHERE sitzung_id=?", (sitzung_id,)).fetchone()
@@ -303,8 +332,9 @@ class Store:
                 return dict(row)
             t = jetzt()
             uid = neue_id("U")
-            self._q("INSERT INTO uploads VALUES (?, ?, ?, ?, ?, ?, 'wartend', 0, NULL, ?, ?)",
-                    (uid, sitzung_id, veranstaltung_id, datei, schluessel, url, t, t))
+            self._q("INSERT INTO uploads (id, sitzung_id, veranstaltung_id, datei, schluessel, url, status, versuche, "
+                    "meldung, erstellt, aktualisiert, original) VALUES (?, ?, ?, ?, ?, ?, 'wartend', 0, NULL, ?, ?, ?)",
+                    (uid, sitzung_id, veranstaltung_id, datei, schluessel, url, t, t, original or ""))
             return dict(self._q("SELECT * FROM uploads WHERE id=?", (uid,)).fetchone())
 
     def uploads(self, status=None, limit=1000) -> list[dict]:

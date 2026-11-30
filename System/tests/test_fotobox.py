@@ -538,7 +538,7 @@ class Veranstaltungen(unittest.TestCase):
         self.assertTrue(self.box.ordner(alt["id"], "originale").exists())
         self.box.bilder_in_papierkorb(alt["id"], "LÖSCHEN")
         self.assertFalse(self.box.ordner(alt["id"], "originale").exists())
-        papierkorb = list((self.daten / "daten" / "papierkorb").glob(f"{alt['id']}_*/originale/*.jpg"))
+        papierkorb = list((self.daten / "daten" / "papierkorb").glob(f"*{alt['id']}_*/originale/*.jpg"))  # Ordner: «<Name>_<Kennung>_<Zeit>»
         self.assertEqual(len(papierkorb), 1)                                   # nicht endgültig gelöscht
         self.assertEqual(self.box.store.veranstaltung(alt["id"])["bilder_status"], "im_papierkorb")
 

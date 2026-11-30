@@ -19,7 +19,11 @@ export async function geraeteRoute(request: Request, env: Env, pfad: string): Pr
 
   if (pfad === "/api/device/v1/config" && m === "GET") {
     const s = await einstellungen(env);
-    const ev = await env.DB.prepare("SELECT id, name, event_day, retention_until FROM events WHERE device_id = ?1 AND status = 'active'").bind(g.deviceId).first();
+    // Mit Auftragsnummer der Buchung (z. B. FK-2026-0012): Die Fotobox benennt damit ihren Event-Ordner eindeutig.
+    const ev = await env.DB.prepare(
+      `SELECT e.id, e.name, e.event_day, e.retention_until, b.number AS auftragsnummer
+       FROM events e LEFT JOIN bookings b ON b.id = e.booking_id WHERE e.device_id = ?1 AND e.status = 'active'`,
+    ).bind(g.deviceId).first();
     return json({
       geraet: { id: g.deviceId, name: g.name },
       event: ev ?? null,

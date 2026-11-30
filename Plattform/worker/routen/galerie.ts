@@ -31,34 +31,45 @@ const UNTERWEGS = () => seite("Foto unterwegs", `<h1>Ihr Foto ist noch unterwegs
 <p class="klein">Stimmt der Link? Er steht unter dem QR-Code bzw. auf Ihrer Postkarte.</p>`, 200, true);
 
 export async function galerieRoute(request: Request, env: Env, pfad: string): Promise<Response | null> {
-  const m = pfad.match(/^\/f\/([^/]+)(\/bild)?$/);
+  // /f/<token> Seite · /f/<token>/bild Postkarte · /f/<token>/foto Foto ohne Rahmen (falls hochgeladen)
+  const m = pfad.match(/^\/f\/([^/]+)(?:\/(bild|foto))?$/);
   if (!m || request.method !== "GET") return null;
   if (!(await begrenze(env, `foto:${clientIp(request)}`, 300, 3600)).erlaubt) return seite("Zu viele Aufrufe", "<h1>Bitte später erneut versuchen</h1>", 429);
   const token = m[1]!;
   if (!TOKEN_MUSTER.test(token)) return UNTERWEGS();
   const p = await env.DB.prepare(
-    `SELECT p.status, p.web_key, p.id, e.retention_until, e.status AS event_status FROM photos p JOIN events e ON e.id = p.event_id WHERE p.token_hash = ?1`,
+    `SELECT p.status, p.web_key, p.id, e.retention_until, e.status AS event_status FROM photos p JOIN events e ON e.id = p.event_id WHERE p.token_hash = ?1 AND p.art = 'karte'`,
   ).bind(await sha256(token)).first<{ status: string; web_key: string; id: string; retention_until: string; event_status: string }>();
+  // Foto ohne Rahmen derselben Aufnahme: eigener Hash (Token + ":foto"), nur wenn fertig hochgeladen
+  const ohne = await env.DB.prepare("SELECT web_key FROM photos WHERE token_hash = ?1 AND art = 'foto' AND status = 'ready'")
+    .bind(await sha256(`${token}:foto`)).first<{ web_key: string }>();
   // Unbekannt = (noch) nicht hochgeladen → gleiche Antwort wie «unterwegs» (verrät nicht, ob ein Link existiert)
   if (!p || p.status === "pending") return UNTERWEGS();
   const abgelaufen = p.status === "deleted" || p.event_status === "archived" || p.retention_until < heuteZurich();
   if (abgelaufen) return seite("Nicht mehr verfügbar", `<h1>Dieses Foto ist nicht mehr online</h1><p>Fotos bleiben nur eine begrenzte Zeit in der Online-Galerie und werden danach automatisch gelöscht.</p>`, 410);
 
   if (m[2]) {
-    const obj = await env.PHOTOS.get(p.web_key);
+    const key = m[2] === "foto" ? ohne?.web_key : p.web_key;
+    if (!key) return seite("Nicht gefunden", "<h1>Foto nicht gefunden</h1>", 404);
+    const obj = await env.PHOTOS.get(key);
     await zaehle(env, "r2_class_b");
     if (!obj) return seite("Nicht gefunden", "<h1>Foto nicht gefunden</h1>", 404);
     const download = new URL(request.url).searchParams.has("download");
     return new Response(obj.body, {
       headers: {
         "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex",
-        "Referrer-Policy": "no-referrer", ...(download ? { "Content-Disposition": `attachment; filename="${brand.name.toLowerCase()}-foto.jpg"` } : {}),
+        "Referrer-Policy": "no-referrer",
+        ...(download ? { "Content-Disposition": `attachment; filename="${brand.name.toLowerCase()}-${m[2] === "foto" ? "foto-ohne-rahmen" : "foto"}.jpg"` } : {}),
       },
     });
   }
   const bild = `/f/${esc(token)}/bild`;
+  const foto = `/f/${esc(token)}/foto`;
   const bis = p.retention_until.split("-").reverse().join(".");
+  const zweites = ohne ? `<h2 style="font:500 1.4rem Georgia,serif;margin:2.5rem 0 1rem">Ohne Rahmen</h2>
+<img src="${foto}" alt="Ihr Foto ohne Rahmen" width="1600" height="1067" loading="lazy">
+<p><a class="knopf" href="${foto}?download">Foto ohne Rahmen speichern</a></p>` : "";
   return seite("Ihr Foto", `<h1>Ihr Foto</h1><img src="${bild}" alt="Ihr Foto aus der Fotobox" width="1600" height="1067">
-<p><a class="knopf" href="${bild}?download">Foto speichern</a></p>
+<p><a class="knopf" href="${bild}?download">Foto speichern</a></p>${zweites}
 <p class="klein">Nur wer diesen Link hat, sieht das Foto. Online bis ${esc(bis)}.</p>`);
 }

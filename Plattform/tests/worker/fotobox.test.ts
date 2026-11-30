@@ -37,10 +37,12 @@ async function neuesEvent(name: string, geraetId: string, tag = "2027-02-06", bu
   return r.headers.get("Location")!.split("/")[3]!.split("?")[0]!;
 }
 /** Ganzes Foto hochladen → Gäste-Token. */
-async function ladeFoto(token: string, eventId: string | null = null) {
+async function ladeFoto(token: string, eventId: string | null = null, ohneRahmenZu?: string) {
+  // ohneRahmenZu = Gäste-Token der Postkarte → dieses Bild ist das «Foto ohne Rahmen» derselben Aufnahme
   const gast = randomBytes(18).toString("base64url");
   const web = jpeg(3000), thumb = jpeg(400);
-  const a = await geraet(token, "/uploads", { json: { event_id: eventId, client_photo_id: randomBytes(9).toString("base64url"), token_hash: sha(gast), taken_at: new Date().toISOString(), web: { bytes: web.byteLength, sha256: sha(web) }, thumb: { bytes: thumb.byteLength, sha256: sha(thumb) } } });
+  const hash = ohneRahmenZu ? sha(`${ohneRahmenZu}:foto`) : sha(gast);
+  const a = await geraet(token, "/uploads", { json: { event_id: eventId, ...(ohneRahmenZu ? { art: "foto" } : {}), client_photo_id: randomBytes(9).toString("base64url"), token_hash: hash, taken_at: new Date().toISOString(), web: { bytes: web.byteLength, sha256: sha(web) }, thumb: { bytes: thumb.byteLength, sha256: sha(thumb) } } });
   expect(a.status).toBe(201);
   const { photo_id } = (await a.json()) as { photo_id: string };
   expect((await geraet(token, `/uploads/${photo_id}/web`, { method: "PUT", body: web })).status).toBe(200);
@@ -183,6 +185,38 @@ describe("Veranstalter, Archivieren, Aufbewahrung", () => {
     expect(new Uint8Array(await bild.arrayBuffer())).toEqual(thumb);
     expect((await handle(new Request(`${BASE}/api/konto/foto/${photo_id}/thumb`, { headers: { Cookie: fremde } }), await makeEnv())).status).toBe(404);
     expect((await handle(new Request(`${BASE}/api/konto/foto/${photo_id}/thumb`), await makeEnv())).status).toBe(401);
+  });
+
+  it("Fotobox erhält Auftragsnummer; Postkarte und Foto ohne Rahmen für Gast und Veranstalter", async () => {
+    const d = await db();
+    const ich = randomBytes(16).toString("hex"), buchung = randomBytes(16).toString("hex"), nummer = `FK-T6-${ich.slice(0, 6)}`;
+    await d.batch([
+      d.prepare("INSERT INTO customers (id, email, name) VALUES (?1, ?2, 'Veranstalter')").bind(ich, `w.${ich}@example.ch`),
+      d.prepare(`INSERT INTO bookings (id, number, status, customer_id, contact_name, contact_phone, contact_email, package_slug, event_day, start_day, end_day, delivery, total_rappen, terms_version)
+                 VALUES (?1, ?2, 'confirmed', ?3, 'Veranstalter', '+41 79 000 00 00', 'w@example.ch', 'premium', '2027-04-10', '2027-04-10', '2027-04-10', 0, 45000, 'T')`).bind(buchung, nummer, ich),
+    ]);
+    const box3 = await neuesGeraet("Box Auftrag");
+    const ev = await neuesEvent("Geburtstag Mia", box3.id, "2027-04-10", buchung);
+    await admin(`/admin/events/${ev}/aktivieren`, {});
+    const k = (await (await geraet(box3.token, "/config")).json()) as { event: { id: string; name: string; auftragsnummer: string | null } };
+    expect(k.event).toMatchObject({ id: ev, name: "Geburtstag Mia", auftragsnummer: nummer });
+
+    const karte = await ladeFoto(box3.token, ev);
+    const gastSeite = async () => (await handle(new Request(`${BASE}/f/${karte.gast}`), await makeEnv())).text();
+    expect(await gastSeite()).not.toContain("Ohne Rahmen");                 // vor dem zweiten Upload nur die Postkarte
+    const ohne = await ladeFoto(box3.token, ev, karte.gast);
+    expect(await gastSeite()).toContain("Ohne Rahmen");
+    const roh = await handle(new Request(`${BASE}/f/${karte.gast}/foto`), await makeEnv());
+    expect(new Uint8Array(await roh.arrayBuffer())).toEqual(ohne.web);
+    // Der Hash des «ohne Rahmen»-Bildes öffnet keine eigene Gäste-Seite
+    expect(await (await handle(new Request(`${BASE}/f/${ohne.gast}`), await makeEnv())).text()).toContain("noch unterwegs");
+    expect((await d.prepare("SELECT art FROM photos WHERE id = ?1").bind(ohne.photo_id).first<{ art: string }>())?.art).toBe("foto");
+
+    const t = randomBytes(32).toString("hex");
+    await d.prepare("INSERT INTO sessions (session_hash, customer_id, expires_at) VALUES (?1, ?2, '2099-01-01T00:00:00Z')").bind(sha(t), ich).run();
+    const liste = (await (await handle(new Request(`${BASE}/api/konto/buchungen`, { headers: { Cookie: `fk_sitzung=${t}` } }), await makeEnv())).json()) as { buchungen: { galerie: { fotos: string[]; ohne_rahmen: string[] } | null }[] };
+    expect(liste.buchungen[0]!.galerie).toMatchObject({ fotos: [karte.photo_id], ohne_rahmen: [ohne.photo_id] });
+    expect((await geraet(box3.token, "/uploads", { json: { art: "roh", client_photo_id: "art-falsch-1", token_hash: sha("x"), web: { bytes: 10, sha256: sha("a") }, thumb: { bytes: 10, sha256: sha("b") } } })).status).toBe(400);
   });
 
   it("Archivieren löscht alle Fotos (Speicher, Link → 410), widerrufenes Token → 401", async () => {

@@ -93,7 +93,8 @@ class Fotobox:
                 # eine Instanz behalten, damit der Verbindungsstatus zwischengespeichert bleibt
                 self._plattform = (schluessel, PlattformGalerie(e["plattform_url"], e["plattform_token"],
                                                                merken=self.store.setze_einstellung,
-                                                               erinnern=lambda k: self.store.einstellung(k)))
+                                                               erinnern=lambda k: self.store.einstellung(k),
+                                                               event_fuer=self._plattform_event_von))
             return self._plattform[1]
         if e["galerie_anbieter"] == "r2":
             return R2Galerie(e["r2_konto_id"], e["r2_bucket"], e["r2_zugangs_id"], e["r2_geheimnis"],
@@ -144,8 +145,17 @@ class Fotobox:
     def e(self, schluessel):
         return self.store.einstellung(schluessel)
 
+    def _plattform_event_von(self, vid: str) -> str:
+        v = self.store.veranstaltung(vid)
+        return (v or {}).get("plattform_event_id") or ""
+
+    def veranstaltungsordner(self, vid: str) -> Path:
+        """Eigener Ordner pro Veranstaltung (mit Auftragsnummer und Name); ältere heissen wie ihre Kennung."""
+        v = self.store.veranstaltung(vid)
+        return self.daten / "veranstaltungen" / ((v or {}).get("ordner") or vid)
+
     def ordner(self, vid: str, art: str) -> Path:
-        return self.daten / "veranstaltungen" / vid / art
+        return self.veranstaltungsordner(vid) / art
 
     def _pruefe_aktiv(self, sid):
         if sid != self._aktiv:
@@ -179,13 +189,16 @@ class Fotobox:
             if not self.kamera.status()["bereit"]:
                 log.error("Sitzung nicht gestartet: Kamera nicht bereit (%s)", self.kamera.status()["text"])
                 raise FotoboxFehler("kamera_nicht_bereit")
+            vorherige = self._aktiv
             if self._aktiv:
                 self.store.aktualisiere_sitzung(self._aktiv, status="abgebrochen", beendet=_jetzt())
             v = self.store.aktive_veranstaltung()
             s = self.store.neue_sitzung(v["id"])
             self._aktiv, self._start_anfrage = s["id"], anfrage_id
             log.info("Sitzung %s gestartet", s["id"])
-            return s
+        if vorherige:
+            self._alle_fotos_hochladen(vorherige)   # abgebrochene Sitzung mit Foto zählt auch
+        return s
 
     def aufnehmen(self, sid: str) -> dict:
         with self._lock:
@@ -343,6 +356,7 @@ class Fotobox:
                 self._aktiv = None
                 self._start_anfrage = None
                 log.info("Sitzung %s: %s", sid, grund)
+        self._alle_fotos_hochladen(sid)
         self.livebild_stoppen()  # nach Sitzungsende nie ein Livebild weiterlaufen lassen
 
     # ---------- Betreiber ----------
@@ -372,11 +386,13 @@ class Fotobox:
         log.info("Betreiber: Auftrag %s %s -> %s", did, a["status"], neu)
 
     # ---------- Veranstaltungen (Betreiber) ----------
-    def veranstaltung_anlegen(self, anlass, namen, datum_text, thema, aktivieren=False) -> dict:
+    def veranstaltung_anlegen(self, anlass, namen, datum_text, thema, aktivieren=False,
+                              auftragsnummer="", plattform_event_id="") -> dict:
         with self._lock:
             if aktivieren and (self._aktiv or self._aufnahme_laeuft):
                 raise FotoboxFehler("sitzung_laeuft", "Bitte warten, bis die laufende Gästesitzung beendet ist")
-            v = self.store.neue_veranstaltung(anlass, namen, datum_text, thema, aktiv=aktivieren)
+            v = self.store.neue_veranstaltung(anlass, namen, datum_text, thema, aktiv=aktivieren,
+                                              auftragsnummer=auftragsnummer, plattform_event_id=plattform_event_id)
         log.info("Betreiber: Veranstaltung angelegt %s (%s %s)%s", v["id"], anlass, namen, " und aktiviert" if aktivieren else "")
         return v
 
@@ -399,7 +415,8 @@ class Fotobox:
         if not v:
             raise FotoboxFehler("veranstaltung_unbekannt")
         name = "".join(c if c.isalnum() or c in " -_&" else "_" for c in f"{v['anlass']} {v['namen']}").strip()
-        ziel = basis / f"{name} ({v['erstellt'][:10]})"
+        nummer = "".join(c for c in (v.get("auftragsnummer") or "") if c.isalnum() or c == "-")
+        ziel = basis / f"{nummer + ' ' if nummer else ''}{name} ({v['erstellt'][:10]})"
         anzahl = {"originale": 0, "postkarten": 0}
         try:
             for art, unterordner in (("originale", "Originale"), ("karten", "Postkarten")):
@@ -431,9 +448,9 @@ class Fotobox:
                 raise FotoboxFehler("veranstaltung_unbekannt")
             if v["aktiv"]:
                 raise FotoboxFehler("aktion_ungueltig", "Die aktive Veranstaltung kann nicht gelöscht werden – zuerst eine andere aktivieren")
-            quelle = self.daten / "veranstaltungen" / vid
+            quelle = self.veranstaltungsordner(vid)
             if quelle.exists():
-                ziel = self.daten / "papierkorb" / f"{vid}_{time.strftime('%Y%m%d-%H%M%S')}"
+                ziel = self.daten / "papierkorb" / f"{quelle.name}_{time.strftime('%Y%m%d-%H%M%S')}"
                 ziel.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(quelle), str(ziel))
             self.store.setze_bilder_status(vid, "im_papierkorb")
@@ -449,12 +466,34 @@ class Fotobox:
             raise FotoboxFehler("galerie_aus")
         if not s["karte"]:
             raise FotoboxFehler("keine_aufnahme")
-        # Lange Zufallskennung: Die Adresse lässt sich nicht erraten (ca. 128 Bit)
-        schluessel = self.galerie.neuer_schluessel(s["veranstaltung_id"])
-        u = self.store.upload_anlegen(sid, s["veranstaltung_id"], s["karte"], schluessel, self.galerie.url(schluessel))
-        threading.Thread(target=self.galerie_abarbeiten, daemon=True).start()  # sofort versuchen
+        u = self._upload_einreihen(s)
         log.info("Sitzung %s: Foto für die Online-Galerie freigegeben", sid)
         return {"url": u["url"], "status": u["status"], "tage": int(self.e("galerie_tage"))}
+
+    def _upload_einreihen(self, s: dict) -> dict:
+        """Upload-Auftrag für eine Sitzung (höchstens einer – ein zweiter Aufruf liefert den bestehenden)."""
+        galerie = self.galerie
+        # Lange Zufallskennung: Die Adresse lässt sich nicht erraten (ca. 128 Bit)
+        schluessel = galerie.neuer_schluessel(s["veranstaltung_id"])
+        # Foto ohne Rahmen nur zur Plattform (für den Veranstalter); das Original selbst bleibt unverändert
+        original = (s.get("original") or "") if isinstance(galerie, PlattformGalerie) else ""
+        u = self.store.upload_anlegen(s["id"], s["veranstaltung_id"], s["karte"], schluessel,
+                                      galerie.url(schluessel), original)
+        threading.Thread(target=self.galerie_abarbeiten, daemon=True).start()  # sofort versuchen
+        return u
+
+    def _alle_fotos_hochladen(self, sid: str):
+        """Nach der Sitzung: Bei der Plattform jedes Foto hochladen (Kundenkonto des Veranstalters),
+        auch wenn der Gast nicht «Aufs Handy» gewählt hat. Fehler hier stören den Gästeablauf nie."""
+        try:
+            if not (self.e("galerie_alle_fotos") and self.e("galerie_modus") != "aus"
+                    and self.e("galerie_anbieter") == "plattform"):
+                return
+            s = self.store.sitzung(sid)
+            if s and s["karte"]:
+                self._upload_einreihen(s)
+        except Exception:  # noqa: BLE001
+            log.exception("Sitzung %s: Upload für den Veranstalter konnte nicht eingereiht werden", sid)
 
     def galerie_abarbeiten(self, warten: bool = False) -> int:
         """Lädt alle wartenden Fotos hoch. Fehler (z. B. kein Internet) -> später erneut versuchen.
@@ -465,7 +504,8 @@ class Fotobox:
         try:
             for u in self.store.uploads("wartend"):
                 try:
-                    self.galerie.hochladen(Path(u["datei"]), u["schluessel"])
+                    self.galerie.hochladen(Path(u["datei"]), u["schluessel"],
+                                           Path(u["original"]) if u.get("original") else None)
                 except (GalerieFehler, OSError) as e:
                     endgueltig = u["versuche"] + 1 >= MAX_UPLOAD_VERSUCHE
                     self.store.upload_ergebnis(u["id"], "fehlgeschlagen" if endgueltig else "wartend", str(e)[:300])

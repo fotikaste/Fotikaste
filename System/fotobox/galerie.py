@@ -40,7 +40,9 @@ class Galerie:
     def url(self, schluessel: str) -> str:
         raise NotImplementedError
 
-    def hochladen(self, datei: Path, schluessel: str) -> None:
+    def hochladen(self, datei: Path, schluessel: str, original: Path | None = None) -> None:
+        """datei = Postkarte (Gäste-Link). original = Foto ohne Rahmen derselben Aufnahme – nur die
+        Fotikaste-Plattform speichert es zusätzlich (für den Veranstalter), die anderen ignorieren es."""
         raise NotImplementedError
 
     def neuer_schluessel(self, veranstaltung_id: str) -> str:
@@ -67,7 +69,7 @@ class SimulierteGalerie(Galerie):
     def url(self, schluessel):
         return f"{self.basis_url}/{schluessel}"
 
-    def hochladen(self, datei, schluessel):
+    def hochladen(self, datei, schluessel, original=None):
         if self._verhalten() == "offline":
             raise GalerieFehler("Simulation: kein Internet")
         ziel = self.ordner / schluessel
@@ -156,7 +158,7 @@ class R2Galerie(Galerie):
         except (urllib.error.URLError, OSError) as e:
             raise GalerieFehler(f"Keine Verbindung zu Cloudflare R2: {e}") from e
 
-    def hochladen(self, datei, schluessel):
+    def hochladen(self, datei, schluessel, original=None):
         daten = Path(datei).read_bytes()
         self._anfrage("PUT", schluessel, daten, {"content-type": "image/jpeg",
                                                  "cache-control": "public, max-age=86400"})
@@ -197,13 +199,15 @@ class PlattformGalerie(Galerie):
     simuliert = False
     STATUS_GUELTIG_S = 60  # Verbindungsstatus so lange zwischenspeichern (die Betriebsseite fragt oft)
 
-    def __init__(self, basis_url: str, geraete_token: str, merken=None, erinnern=None, zeitlimit_s: float = 30):
+    def __init__(self, basis_url: str, geraete_token: str, merken=None, erinnern=None, zeitlimit_s: float = 30,
+                 event_fuer=None):
         """merken(schluessel, wert) / erinnern(schluessel) speichern die zuletzt bekannte Event-Kennung
         (z. B. in den Einstellungen), damit Fotos auch offline dem richtigen Event zugeordnet werden."""
         self.basis = basis_url.rstrip("/")
         self._token = geraete_token
         self._merken = merken or (lambda k, v: None)
         self._erinnern = erinnern or (lambda k: "")
+        self._event_fuer = event_fuer or (lambda vid: "")   # Veranstaltung → verknüpftes Plattform-Event
         self.zeitlimit_s = zeitlimit_s
         self._status = None
         self._status_zeit = 0.0
@@ -261,8 +265,11 @@ class PlattformGalerie(Galerie):
         return self._status
 
     def neuer_schluessel(self, veranstaltung_id: str) -> str:
-        # «<Event der Plattform>/<Gäste-Link>»; 0 = Event noch unbekannt (offline seit Start) → Plattform nimmt das aktive Event
-        return f"{self._erinnern('plattform_event_id') or '0'}/{secrets.token_urlsafe(16)}"
+        # «<Event der Plattform>/<Gäste-Link>». Vorrang hat das Event, mit dem die Veranstaltung verknüpft ist
+        # (so landen Fotos nie in einem fremden Event, auch wenn später ein anderes aktiv ist).
+        # Sonst das zuletzt bekannte aktive Event; 0 = unbekannt → die Plattform nimmt ihr aktives Event.
+        event = self._event_fuer(veranstaltung_id) or self._erinnern("plattform_event_id") or "0"
+        return f"{event}/{secrets.token_urlsafe(16)}"
 
     def url(self, schluessel):
         return f"{self.basis}/f/{schluessel.split('/')[-1]}"
@@ -270,9 +277,9 @@ class PlattformGalerie(Galerie):
     def _varianten(self, datei: Path) -> tuple[bytes, bytes]:
         """Web-Version (lange Seite laut Plattform) und Vorschau – nie vergrössern, Original bleibt unverändert."""
         import io
-        from PIL import Image
+        from PIL import Image, ImageOps
         with Image.open(datei) as bild:
-            bild = bild.convert("RGB")
+            bild = ImageOps.exif_transpose(bild).convert("RGB")   # Kamerafoto: Drehung aus EXIF übernehmen
             ergebnis = []
             for kante in (int(self._bild["lange_seite_px"]), int(self._bild["vorschau_px"])):
                 kopie = bild.copy()
@@ -282,16 +289,24 @@ class PlattformGalerie(Galerie):
                 ergebnis.append(puffer.getvalue())
         return ergebnis[0], ergebnis[1]
 
-    def hochladen(self, datei, schluessel):
+    def hochladen(self, datei, schluessel, original=None):
         if not self.eingerichtet:
             raise GalerieFehler("Plattform nicht eingerichtet (Adresse oder Geräte-Token fehlt)")
         event, gast = schluessel.split("/", 1) if "/" in schluessel else ("0", schluessel)
-        web, vorschau = self._varianten(Path(datei))
+        # Zuerst die Postkarte (der Gäste-Link funktioniert damit), dann das Foto ohne Rahmen.
+        # Beide Anmeldungen sind wiederholbar: Ist ein Teil schon oben, meldet die Plattform «fertig».
+        self._ein_bild(Path(datei), event, schluessel, gast, "karte")
+        if original and Path(original).exists():
+            self._ein_bild(Path(original), event, f"{schluessel}:foto", f"{gast}:foto", "foto")
+
+    def _ein_bild(self, datei: Path, event: str, kennung: str, gast: str, art: str):
+        web, vorschau = self._varianten(datei)
         anmeldung = {
             "event_id": None if event in ("", "0") else event,
-            "client_photo_id": hashlib.sha256(schluessel.encode()).hexdigest()[:32],
+            "art": art,
+            "client_photo_id": hashlib.sha256(kennung.encode()).hexdigest()[:32],
             "token_hash": hashlib.sha256(gast.encode()).hexdigest(),
-            "taken_at": datetime.fromtimestamp(Path(datei).stat().st_mtime, timezone.utc).isoformat(),
+            "taken_at": datetime.fromtimestamp(datei.stat().st_mtime, timezone.utc).isoformat(),
             "web": {"bytes": len(web), "sha256": hashlib.sha256(web).hexdigest()},
             "thumb": {"bytes": len(vorschau), "sha256": hashlib.sha256(vorschau).hexdigest()},
         }

@@ -35,6 +35,18 @@ AENDERBAR = {k: type(v) for k, v in STANDARD_EINSTELLUNGEN.items() if k not in G
 ABMELDEN_NACH_S = 15 * 60  # automatische Abmeldung nach 15 Minuten ohne Aktivität
 
 
+def lies_verknuepfung(d: dict) -> tuple[str, str] | str:
+    """Auftragsnummer der Webseite (z. B. FK-2026-0012) und Plattform-Event-Kennung prüfen.
+    Rückgabe (nummer, event_id) oder ein Fehlertext."""
+    nummer = str(d.get("auftragsnummer", "") or "").strip().upper()
+    event = str(d.get("plattform_event_id", "") or "").strip().lower()
+    if nummer and not (len(nummer) <= 30 and all(c.isalnum() or c == "-" for c in nummer)):
+        return "Auftragsnummer: nur Buchstaben, Ziffern und Bindestrich (z. B. FK-2026-0012)"
+    if event and not (len(event) == 32 and all(c in "0123456789abcdef" for c in event)):
+        return "Plattform-Event ungültig"
+    return nummer, event
+
+
 def erstelle_app(box: Fotobox, wlan=None) -> Flask:
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
     app.secret_key = box.store.geheimschluessel()
@@ -319,6 +331,12 @@ def erstelle_app(box: Fotobox, wlan=None) -> Flask:
         r = d.get("rahmen", v.get("rahmen") or "klassisch")
         if r not in RAHMEN:
             return jsonify({"fehler": "rahmen_unbekannt"}), 400
+        if "auftragsnummer" in d or "plattform_event_id" in d:
+            vk = lies_verknuepfung({"auftragsnummer": d.get("auftragsnummer", v["auftragsnummer"]),
+                                    "plattform_event_id": d.get("plattform_event_id", v["plattform_event_id"])})
+            if isinstance(vk, str):
+                return jsonify({"fehler": "verknuepfung", "text": vk}), 400
+            box.store.verknuepfe_veranstaltung(v["id"], *vk)
         box.store.aendere_veranstaltung(v["id"], d.get("anlass", v["anlass"]), d.get("namen", v["namen"]),
                                         d.get("datum_text", v["datum_text"]), t)
         box.store.setze_karte(v["id"], r, str(d.get("karte_zeile1", v["karte_zeile1"])).strip()[:80],
@@ -376,9 +394,31 @@ def erstelle_app(box: Fotobox, wlan=None) -> Flask:
         t = d.get("thema") or box.e("thema")
         if t not in THEMEN:
             return jsonify({"fehler": "thema_unbekannt"}), 400
+        vk = lies_verknuepfung(d)
+        if isinstance(vk, str):
+            return jsonify({"fehler": "verknuepfung", "text": vk}), 400
         v = box.veranstaltung_anlegen(str(d.get("anlass", "")).strip(), str(d["namen"]).strip(),
-                                      str(d.get("datum_text", "")).strip(), t, bool(d.get("aktivieren")))
+                                      str(d.get("datum_text", "")).strip(), t, bool(d.get("aktivieren")),
+                                      auftragsnummer=vk[0], plattform_event_id=vk[1])
         return jsonify(v)
+
+    @app.get("/api/betrieb/plattform/event")
+    def b_plattform_event():
+        """Aktives Event dieser Fotobox auf der Webseite holen (Auftragsnummer, Name, Datum) – zum Übernehmen
+        in eine neue Veranstaltung. Braucht Internet; ohne Internet von Hand eintragen."""
+        from .galerie import PlattformGalerie
+        e = box.store.einstellungen()
+        g = PlattformGalerie(e["plattform_url"], e["plattform_token"], merken=box.store.setze_einstellung, zeitlimit_s=10)
+        if not g.eingerichtet:
+            return jsonify({"fehler": "plattform", "text": "Zugang zur Plattform fehlt (Adresse und Geräte-Token unten eintragen)"}), 400
+        try:
+            ev = g.konfiguration().get("event")
+        except GalerieFehler as f:
+            return jsonify({"fehler": "plattform", "text": str(f)[:200]}), 502
+        if not ev:
+            return jsonify({"fehler": "kein_event", "text": "Auf der Webseite ist dieser Fotobox kein aktives Event zugewiesen"}), 404
+        return jsonify({"event": {"id": ev.get("id", ""), "name": ev.get("name", ""), "tag": ev.get("event_day", ""),
+                                  "auftragsnummer": ev.get("auftragsnummer") or ""}})
 
     @app.post("/api/betrieb/veranstaltung/<vid>/<aktion>")
     def b_veranstaltung_aktion(vid, aktion):

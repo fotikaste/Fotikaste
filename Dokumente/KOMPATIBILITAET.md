@@ -73,4 +73,5 @@ Die ganze Fotobox lief im Ubuntu (eigene Python-Umgebung `~/fotobox-venv`). Bedi
 | `PlattformGalerie` gegen nachgebaute Plattform (9 automatische Tests) | ✅ 2026-11-26 | ❔ |
 | Laptop-Fotobox (simulierte Kamera) → lokale Plattform (wrangler dev) → Gäste-Link liefert Foto | ✅ 2026-11-26 | ❔ |
 | Pi-Update | – | ⛔ nicht ausgeführt, wartet auf Freigabe |
+| 2026-11-30: Auftragsnummer von der Webseite übernehmen, Ordner `<Auftragsnummer>_<Name>_<Kennung>`, alle Fotos (Postkarte + ohne Rahmen) hochladen, Kundenkonto zeigt sie | ✅ 2026-11-30 (lokal, simulierte Kamera, 136 Tests) | ❔ nicht installiert |
 

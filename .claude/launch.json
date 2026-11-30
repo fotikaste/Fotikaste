@@ -16,6 +16,13 @@
       "port": 8090
     },
     {
+      "name": "plattform-worker",
+      "runtimeExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+      "runtimeArgs": ["run", "dev:worker"],
+      "cwd": "C:\\Users\\timku\\Documents\\Projekte\\Fotobox\\Plattform",
+      "port": 8788
+    },
+    {
       "name": "designvorschlag",
       "runtimeExecutable": "py",
       "runtimeArgs": ["-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "C:\\Users\\timku\\Documents\\Projekte\\Fotobox\\Dokumente\\design"],

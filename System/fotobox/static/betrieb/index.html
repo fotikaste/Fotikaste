@@ -142,7 +142,9 @@ label.haken input{width:auto}
           <label>Namen<input name="namen"></label>
           <label>Datum (Text)<input name="datum_text"></label>
           <label>Thema<select name="thema" class="themenwahl"></select></label>
+          <label>Auftragsnummer (Webseite)<input name="auftragsnummer" placeholder="z. B. FK-2026-0012" autocomplete="off"></label>
           <button class="primaer">Speichern</button>
+          <p class="hinweis" id="v-ordner" style="grid-column:1/-1"></p>
 
           <div class="postkarte">
             <div>
@@ -172,7 +174,11 @@ label.haken input{width:auto}
         <label class="exportziel">Exportieren nach<select id="export-ziel"></select></label>
         <p class="hinweis" id="export-info">Export kopiert Originale und Postkarten. Die Fotobox behält ihre eigenen Dateien.</p>
         <h2 style="margin-top:20px">Neue Veranstaltung</h2>
+        <p class="hinweis">Mit Internet: zuerst «Von der Webseite übernehmen» – dann stimmen Auftragsnummer und Event, und die Fotos landen im Kundenkonto des richtigen Kunden. Ohne Internet die Auftragsnummer von Hand eintragen.</p>
         <form class="formular" id="f-neu">
+          <label>Auftragsnummer (Webseite)<input name="auftragsnummer" placeholder="z. B. FK-2026-0012" autocomplete="off"></label>
+          <input type="hidden" name="plattform_event_id">
+          <button type="button" id="von-webseite">Von der Webseite übernehmen</button>
           <label>Anlass<input name="anlass" placeholder="z. B. Hochzeit"></label>
           <label>Namen<input name="namen" placeholder="z. B. Mia & Luca" required></label>
           <label>Datum (Text)<input name="datum_text" placeholder="z. B. Samstag, 5. Juli 2027"></label>
@@ -234,6 +240,7 @@ label.haken input{width:auto}
             <option value="nachfrage">Gast wird gefragt (empfohlen)</option>
             <option value="immer">immer anzeigen</option>
             <option value="aus">aus</option></select></label>
+          <label class="haken" title="Nur mit der Fotikaste-Plattform: Der Kunde sieht nach dem Anlass alle Fotos (Postkarte und ohne Rahmen) in seinem Kundenkonto"><input type="checkbox" name="galerie_alle_fotos"> Alle Fotos fürs Kundenkonto hochladen</label>
           <label>Tage online (Hinweis für Gäste)<input name="galerie_tage" type="number" min="1" max="365"></label>
           <label>Simulation: Internet<select name="sim_galerie_verhalten">
             <option value="ok">vorhanden</option>
@@ -367,7 +374,8 @@ async function laden(hintergrund = false) {
   }
   ordnerOeffnenMoeglich = d.ordner_oeffnen_moeglich;
   setzeHtml('#veranstaltungen', d.veranstaltungen.map((v) => `<tr>
-    <td><b>${esc(v.anlass)} ${esc(v.namen)}</b><br><small>${esc(v.datum_text)}</small>
+    <td>${v.auftragsnummer ? `<small>${esc(v.auftragsnummer)}</small><br>` : ''}<b>${esc(v.anlass)} ${esc(v.namen)}</b><br><small>${esc(v.datum_text)}</small>
+      ${v.plattform_event_id ? ' <span class="marke m-erfolgreich" title="Fotos gehen in das Event dieser Buchung auf der Webseite">mit Webseite verknüpft</span>' : ''}
       ${v.aktiv ? ' <span class="marke m-erfolgreich">aktiv</span>' : ''}
       ${v.bilder_status !== 'vorhanden' ? ' <span class="marke m-verworfen">Bilder im Papierkorb</span>' : ''}</td>
     <td>${esc(d.themen[v.thema] || v.thema)}</td><td>${v.sitzungen}</td><td>${v.abzuege}</td>
@@ -376,6 +384,9 @@ async function laden(hintergrund = false) {
       <button data-v="${v.id}" data-x="exportieren">Exportieren</button>
       ${v.aktiv ? '' : `<button class="gefahr" data-v="${v.id}" data-x="bilder_loeschen" data-name="${esc(v.anlass + ' ' + v.namen)}">Bilder löschen</button>`}` : ''}
     </td></tr>`).join(''));
+  const av = d.veranstaltung;
+  $('#v-ordner').textContent = `Ordner auf der Fotobox: veranstaltungen/${av.ordner || av.id}` +
+    (av.plattform_event_id ? ' · mit der Webseite verknüpft' : (d.einstellungen.galerie_anbieter === 'plattform' ? ' · nicht mit der Webseite verknüpft (Fotos gehen ins dort aktive Event)' : ''));
   const k = d.kontingent;
   $('#verbleibend').textContent = `${k.verbleibend} von ${k.gesamt} übrig`;
   $('#balken').style.width = Math.min(100, 100 * (k.gesamt - k.verbleibend) / Math.max(1, k.gesamt)) + '%';
@@ -484,9 +495,13 @@ document.addEventListener('click', async (e) => {
 $('#f-veranstaltung').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target.elements;
-  await api('/api/betrieb/veranstaltung', {anlass: f.anlass.value, namen: f.namen.value, datum_text: f.datum_text.value, thema: f.thema.value,
-    rahmen: f.rahmen.value, karte_zeile1: f.karte_zeile1.value, karte_zeile2: f.karte_zeile2.value, karte_zeile2_aus: f.karte_zeile2_aus.checked});
-  meldung('Gespeichert – gilt ab der nächsten Sitzung'); laden();
+  try {
+    await api('/api/betrieb/veranstaltung', {anlass: f.anlass.value, namen: f.namen.value, datum_text: f.datum_text.value, thema: f.thema.value,
+      rahmen: f.rahmen.value, karte_zeile1: f.karte_zeile1.value, karte_zeile2: f.karte_zeile2.value, karte_zeile2_aus: f.karte_zeile2_aus.checked,
+      auftragsnummer: f.auftragsnummer.value.trim()});
+    meldung('Gespeichert – gilt ab der nächsten Sitzung');
+  } catch (err) { meldung(err.text || 'Speichern nicht möglich'); }
+  laden();
 });
 
 // Postkarten-Vorschau: zeigt die Formularwerte, bevor gespeichert wird
@@ -577,12 +592,32 @@ $('#f-neu').addEventListener('submit', async (e) => {
   const f = e.target.elements;
   try {
     await api('/api/betrieb/veranstaltungen', {anlass: f.anlass.value, namen: f.namen.value, datum_text: f.datum_text.value,
-      thema: f.thema.value, aktivieren: f.aktivieren.checked});
+      thema: f.thema.value, aktivieren: f.aktivieren.checked,
+      auftragsnummer: f.auftragsnummer.value.trim(), plattform_event_id: f.plattform_event_id.value});
     e.target.reset();
+    f.plattform_event_id.value = '';   // verstecktes Feld setzt reset() nicht zurück
     formularGeladen = false;
     meldung('Veranstaltung angelegt');
   } catch (err) { meldung(err.text || 'Anlegen nicht möglich'); }
   laden();
+});
+
+// Aktives Event dieser Fotobox von der Webseite holen und ins Formular «Neue Veranstaltung» übernehmen
+$('#von-webseite').addEventListener('click', async () => {
+  const f = $('#f-neu').elements;
+  try {
+    const {event: ev} = await api('/api/betrieb/plattform/event');
+    f.auftragsnummer.value = ev.auftragsnummer;
+    f.plattform_event_id.value = ev.id;
+    // Name der Webseite (z. B. «Hochzeit Lea & Noah») → Anlass + Namen, nur wenn noch leer
+    if (!f.namen.value) {
+      const [erstes, ...rest] = ev.name.split(' ');
+      if (rest.length && !f.anlass.value) { f.anlass.value = erstes; f.namen.value = rest.join(' '); }
+      else f.namen.value = ev.name;
+    }
+    if (!f.datum_text.value && ev.tag) f.datum_text.value = new Date(ev.tag + 'T12:00:00').toLocaleDateString('de-CH', {day: 'numeric', month: 'long', year: 'numeric'});
+    meldung(ev.auftragsnummer ? `Übernommen: ${ev.auftragsnummer} – ${ev.name}` : `Übernommen: ${ev.name} (ohne Auftragsnummer)`);
+  } catch (err) { meldung(err.text || 'Webseite nicht erreichbar'); }
 });
 
 $('#f-galerie').addEventListener('submit', async (e) => {
@@ -590,7 +625,7 @@ $('#f-galerie').addEventListener('submit', async (e) => {
   const f = e.target.elements;
   try {
     await api('/api/betrieb/einstellungen', {galerie_anbieter: f.galerie_anbieter.value,
-      galerie_modus: f.galerie_modus.value, galerie_tage: Number(f.galerie_tage.value),
+      galerie_modus: f.galerie_modus.value, galerie_tage: Number(f.galerie_tage.value), galerie_alle_fotos: f.galerie_alle_fotos.checked,
       sim_galerie_verhalten: f.sim_galerie_verhalten.value, wlan_code: f.wlan_code.value.trim()});
     meldung('Übernommen');
   } catch (err) { meldung(err.text || 'Ungültiger Wert'); }
