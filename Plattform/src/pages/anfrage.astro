@@ -53,7 +53,7 @@ const chfGanz = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency
 
         <fieldset class="flex flex-col gap-4">
           <legend class="text-2xl font-display">5. Ihre Fotokarte</legend>
-          <p class="text-muted mt-2">So sehen die gedruckten Fotos aus: Text, Rahmen, Farben – und auf Wunsch Ihr Logo. Bis 2 Tage vor dem Anlass können Sie im Kundenkonto noch alles ändern.</p>
+          <p class="text-muted mt-2">Hier legen Sie fest, was Ihre Gäste auf dem Bildschirm der Fotobox sehen und wie die gedruckten Fotos aussehen. Bei jedem Feld steht, wo es erscheint. Bis 2 Tage vor dem Anlass können Sie im Kundenkonto noch alles ändern.</p>
           <div id="fotokarte" class="grid gap-4"></div>
         </fieldset>
 
@@ -159,7 +159,9 @@ const chfGanz = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency
   kartenTeil.innerHTML = karteFelder({ anlass: "", zeile1: "", zeile2: "", zeile2_aus: false, rahmen: "klassisch", thema: "elegant", logo_position: "unten_rechts", logo_modus: "logo_text" },
     { datum: "", logo: "hochladen", pflicht: true });
   const karte = karteVerbinden(kartenTeil, datumLang);
-  ev.addEventListener("change", () => { kartenTeil.querySelector<HTMLInputElement>('[name="zeile2"]')!.placeholder = datumLang() || "Datum des Anlasses"; karte.aktualisieren(); });
+  const datumVorschlag = () => { kartenTeil.querySelector<HTMLInputElement>('[name="zeile2"]')!.placeholder = datumLang() || "leer = Datum des Anlasses"; karte.aktualisieren(); };
+  ev.addEventListener("change", datumVorschlag);
+  datumVorschlag();   // Datum kann schon vorgegeben sein (?datum=…)
 
   let warte: number | undefined;
   form.addEventListener("change", (e) => { if (e.target !== ev && !kartenTeil.contains(e.target as Node)) aktualisiere(); });

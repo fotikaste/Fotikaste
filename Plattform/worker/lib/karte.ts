@@ -24,7 +24,8 @@ export interface Karte {
 
 /** 2027-06-14 → «14. Juni 2027» (Vorschlag für Zeile 2) */
 export const datumLang = (tag: string) => `${Number(tag.slice(8, 10))}. ${MONATE[Number(tag.slice(5, 7)) - 1]} ${tag.slice(0, 4)}`;
-export const anlassTitel = (id: string) => ANLAESSE.get(id) ?? "";
+/** Überschrift auf dem Startbildschirm: freie Eingabe des Kunden (ältere Einträge: Kennung aus der Vorschlagsliste). */
+export const anlassTitel = (anlass: string) => ANLAESSE.get(anlass) ?? anlass;
 
 /** Bis wann darf der Kunde ändern (letzter Tag, Europe/Zurich)? */
 export const aenderbarBis = (eventDay: string) => plusTage(eventDay, -optionen.aenderbar_bis_tage_vorher);
@@ -39,12 +40,11 @@ const text = (x: unknown, max: number) => (typeof x === "string" ? x.replace(/[\
 /** Eingabe prüfen (Anfrage, Kundenkonto oder Admin). Gibt die Karte oder einen Fehlertext zurück. */
 export function leseKarte(o: Record<string, unknown>, opt: { anlassPflicht?: boolean } = {}): Karte | string {
   const k: Karte = {
-    anlass: text(o.anlass, 20), zeile1: text(o.zeile1, 60), zeile2: text(o.zeile2, 60),
+    anlass: text(o.anlass, 40), zeile1: text(o.zeile1, 60), zeile2: text(o.zeile2, 60),
     zeile2_aus: o.zeile2_aus === true || o.zeile2_aus === "on" || o.zeile2_aus === "1", rahmen: text(o.rahmen, 30), thema: text(o.thema, 30),
     logo_position: text(o.logo_position, 20) || "unten_rechts", logo_modus: text(o.logo_modus, 20) || "logo_text",
   };
-  if (k.anlass && !ANLAESSE.has(k.anlass)) return "Bitte einen Anlass aus der Liste wählen.";
-  if (opt.anlassPflicht && !k.anlass) return "Bitte den Anlass wählen.";
+  if (opt.anlassPflicht && !k.anlass) return "Bitte die Überschrift für den Startbildschirm eingeben (z. B. «Hochzeit»).";
   if (!RAHMEN.has(k.rahmen)) return "Bitte einen Rahmen aus der Liste wählen.";
   if (!THEMEN.has(k.thema)) return "Bitte Farben aus der Liste wählen.";
   if (!POSITIONEN.has(k.logo_position) || !MODI.has(k.logo_modus)) return "Bitte Position und Art des Logos aus der Liste wählen.";

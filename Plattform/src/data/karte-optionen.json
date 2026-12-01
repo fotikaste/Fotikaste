@@ -137,10 +137,16 @@
       "thema": "winter"
     },
     {
-      "id": "andere",
-      "titel": "Anderer Anlass",
-      "rahmen": "klassisch",
+      "id": "jubilaeum",
+      "titel": "Jubiläum",
+      "rahmen": "passepartout",
       "thema": "elegant"
+    },
+    {
+      "id": "silvester",
+      "titel": "Silvester",
+      "rahmen": "sternennacht",
+      "thema": "winter"
     }
   ],
   "logo_positionen": [

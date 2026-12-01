@@ -8,7 +8,7 @@ import { protokolliere } from "../lib/audit";
 import { datumCh, einstellungen, type Fehler } from "../lib/buchung";
 import { istTag, plusTage } from "../lib/datum";
 import { loescheFotos, neuesGeraeteToken } from "../lib/fotos";
-import { aenderbarBis, datumLang, type EventKarteZeile, KARTE_OPTIONEN, karteFertig, leseKarte, speichereKarte } from "../lib/karte";
+import { aenderbarBis, anlassTitel, datumLang, type EventKarteZeile, KARTE_OPTIONEN, karteFertig, leseKarte, speichereKarte } from "../lib/karte";
 import { esc } from "../lib/http";
 import { zufallsId } from "../lib/id";
 import { zaehle } from "../lib/usage";
@@ -150,7 +150,7 @@ function karteFormular(b: string, e: EventKarteZeile & { bid?: string | null }):
   return `<h2>Fotokarte</h2>
 <p class="klein">Der Kunde kann bis ${esc(datumCh(aenderbarBis(e.event_day)))} im Kundenkonto ändern, du jederzeit. ${stand}. Die Fotobox übernimmt die Angaben mit «Starten».</p>
 <form method="post" action="${b}/karte"><div class="felder">
-  <div><label for="ka">Anlass</label><select id="ka" name="anlass">${opt(KARTE_OPTIONEN.anlaesse, e.anlass, "– offen –")}</select></div>
+  <div><label for="ka">Überschrift (Startbildschirm)</label><input id="ka" name="anlass" maxlength="40" value="${esc(anlassTitel(e.anlass))}"></div>
   <div><label for="k1">Zeile 1</label><input id="k1" name="zeile1" maxlength="60" value="${esc(e.karte_zeile1 || e.name)}"></div>
   <div><label for="k2">Zeile 2 (leer = ${esc(datumLang(e.event_day))})</label><input id="k2" name="zeile2" maxlength="60" value="${esc(e.karte_zeile2)}"></div>
   <div><label><input type="checkbox" name="zeile2_aus"${e.karte_zeile2_aus ? " checked" : ""}> Zeile 2 weglassen</label></div>

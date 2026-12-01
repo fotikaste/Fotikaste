@@ -19,14 +19,16 @@ from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 from fotobox.bild import LOGO_MODI, LOGO_POSITIONEN, RAHMEN, karte_zeichnen  # noqa: E402
 from fotobox.themen import THEMEN  # noqa: E402
 
-# Anlässe: nur für Übersicht und passende Vorschläge; der Titel wird auf der Fotobox zum «Anlass»
+# Vorschläge für die Überschrift (der Kunde kann auch selbst etwas eingeben). Passt die Eingabe genau,
+# werden Rahmen und Farben vorgeschlagen. Die Überschrift erscheint klein oben auf dem Startbildschirm.
 ANLAESSE = [
     {"id": "hochzeit", "titel": "Hochzeit", "rahmen": "bluetenranke", "thema": "elegant"},
     {"id": "geburtstag", "titel": "Geburtstag", "rahmen": "geburtstag", "thema": "sommer"},
     {"id": "firmenanlass", "titel": "Firmenanlass", "rahmen": "klassisch", "thema": "minimal"},
     {"id": "party", "titel": "Party", "rahmen": "konfetti", "thema": "elegant"},
     {"id": "weihnachten", "titel": "Weihnachtsfeier", "rahmen": "winterzauber", "thema": "winter"},
-    {"id": "andere", "titel": "Anderer Anlass", "rahmen": "klassisch", "thema": "elegant"},
+    {"id": "jubilaeum", "titel": "Jubiläum", "rahmen": "passepartout", "thema": "elegant"},
+    {"id": "silvester", "titel": "Silvester", "rahmen": "sternennacht", "thema": "winter"},
 ]
 BREITE, HOEHE = 900, 600
 
@@ -45,7 +47,8 @@ def main():
     ziel = PLATTFORM / "public" / "karten"
     ziel.mkdir(parents=True, exist_ok=True)
     for alt in ziel.glob("*.jpg"):
-        alt.unlink()
+        if not alt.name.startswith("start-"):   # Startbildschirm-Bilder macht tools/startbildschirm.mjs
+            alt.unlink()
     foto = beispielfoto()
     bilder = 0
     for rid, r in RAHMEN.items():

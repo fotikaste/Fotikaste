@@ -374,6 +374,11 @@ describe("Fotokarte und Logo schon in der Anfrage", () => {
     expect((await anfrage("2027-08-23", { ...KARTE, logo: { daten: riesig.toString("base64") } })).status).toBe(400);
     const nurLogo = await anfrage("2027-08-24", { ...KARTE, zeile1: "", logo_modus: "nur_logo", logo: { daten: LOGO.toString("base64") } });
     expect(nurLogo.status).toBe(201);
+    // Überschrift frei eingegeben (nicht nur aus der Vorschlagsliste)
+    const frei = await anfrage("2027-08-26", { ...KARTE, anlass: "Sarahs 30. Geburtstag" });
+    expect(frei.status).toBe(201);
+    expect((await buchungVon(frei.data.nummer!))?.anlass).toBe("Sarahs 30. Geburtstag");
+    expect((await anfrage("2027-08-26", { ...KARTE, anlass: "x".repeat(41) })).status).toBe(201);   // wird auf 40 Zeichen gekürzt
     // ältere Aufrufe ohne Karte: Standard (Name aus der Anfrage beim Bestätigen)
     expect((await anfrage("2027-08-25")).status).toBe(201);
   });

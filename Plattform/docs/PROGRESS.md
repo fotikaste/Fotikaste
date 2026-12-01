@@ -2,7 +2,14 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
-## 2026-12-01 – Fotokarte schon in der Anfrage, Firmenlogo (nur lokal, nicht veröffentlicht)
+## 2026-12-01 – Fotokarte verständlicher: wo erscheint was, Startbildschirm-Vorschau (nur lokal, nicht veröffentlicht)
+- Rückmeldung Inhaber nach Test: Kunden wussten nicht, wofür die Angaben verwendet werden; «Anderer Anlass» stand dann so auf dem Startbildschirm.
+- «Anlass» heisst jetzt «Überschrift» und ist frei eingebbar (Vorschläge: Hochzeit, Geburtstag, Firmenanlass, Party, Weihnachtsfeier, Jubiläum, Silvester); passt die Eingabe zu einem Vorschlag, werden Rahmen/Farben vorgeschlagen. «Anderer Anlass» entfernt.
+- Formular in Blöcken (Startbildschirm · Text auf Bildschirm und Fotos · Rahmen · Logo), jedes Feld mit Marke «Startbildschirm» / «Jedes Foto» und kurzer Erklärung; Zusammenfassung zeigt Startbildschirm und gedrucktes Foto nebeneinander mit dem eigenen Text.
+- `tools/startbildschirm.mjs`: fotografiert den echten Startbildschirm der Fotobox in jeder Farbe (`public/karten/start-*.jpg`), Farbwahl per Bild.
+- Geprüft: Vitest 136/136, Playwright 74/74 (einmal zufällig 1 Fehler wegen lokal belegtem Zufallsdatum, ohne Bezug zur Änderung), Fotobox-Verknüpfungstests ok.
+
+## 2026-12-01 – Fotokarte schon in der Anfrage, Firmenlogo (veröffentlicht 01.12.)
 - Migration `0010_anfrage_karte_logo.sql`: Karte und Logo-Angaben bei der Anfrage (bookings), Logo-Position/-Art beim Event.
 - Anfrageformular: neuer Schritt «5. Ihre Fotokarte» (Anlass und Zeile 1 Pflicht, Rahmen/Farben vorausgewählt), optional Logo (PNG/JPG ≤ 2 MB, an den Bytes geprüft), Position (oben/unten · links/Mitte/rechts) und «Logo und Text» / «Nur Logo»; Vorschau mit Logo. Gemeinsamer Baustein `src/lib/fotokarte.ts` für Anfrage und Kundenkonto.
 - Logo privat in R2 (`logos/<buchung>`), mit Speicherreservierung; Admin sieht Karte und Logo schon in der Anfrage; Bestätigen übernimmt alles ins Event. Nächtliche Wartung löscht Logos nach Storno/Ablehnung, Ablauf der Galerie oder nie bestätigter Anfrage.

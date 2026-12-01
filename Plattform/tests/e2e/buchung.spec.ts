@@ -27,9 +27,12 @@ test("Anfrage A–Z: Richtpreis vom Server, Kontakt, Eingang, Admin bestätigt",
 
   // Fotokarte (Pflicht): Anlass schlägt Rahmen vor, Logo als kleines PNG
   await page.getByRole("button", { name: "Anfrage senden" }).click();
-  await expect(page.locator("#fotokarte select[name=anlass]")).toBeFocused();   // Browser verlangt den Anlass
-  await page.getByLabel("Anlass").selectOption("firmenanlass");
-  await page.getByLabel(/^Zeile 1/).fill("Firmenfest Test AG");
+  await expect(page.locator("#fotokarte input[name=anlass]")).toBeFocused();   // Browser verlangt die Überschrift
+  await page.getByLabel(/^Überschrift/).fill("Firmenanlass");
+  await page.getByLabel(/^Haupttext/).fill("Firmenfest Test AG");
+  await expect(page.locator("#fotokarte .karte-text-start")).toContainText("«Firmenanlass» · «Firmenfest Test AG»");
+  await page.getByRole("radio", { name: /Startbildschirm in der Farbe Winter/ }).check({ force: true });
+  await expect(page.locator("#fotokarte select[name=thema]")).toHaveValue("winter");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAAAZUlEQVR42u3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8GcAAcgAAUSbHTUAAAAASUVORK5CYII=", "base64");
   await page.getByLabel("Logo-Datei").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
   await page.getByLabel("Position im Foto").selectOption("oben_links");
