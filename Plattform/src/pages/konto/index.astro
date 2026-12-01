@@ -23,74 +23,44 @@ import Turnstile from "../../components/Turnstile.astro";
 
 <script>
   import { chf, datumCh, post, STATUS, turnstileToken } from "../../lib/format";
-  import optionen from "../../data/karte-optionen.json";
+  import { bildVon, karteFelder, karteVerbinden, KARTE, titelVon } from "../../lib/fotokarte";
   const $ = (id: string) => document.getElementById(id)!;
   const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   type B = { number: string; status: string; package_slug: string; event_day: string; start_day: string; end_day: string; delivery: number; street: string | null; plz: string | null; city: string | null; flex_cancel_until: string | null; total_rappen: number; price_final: number; positionen: { text: string; qty: number; total_rappen: number }[]; galerie: { name: string; online_bis: string; fotos: string[]; ohne_rahmen: string[] } | null; bezahlt: number; karte: K | null };
   type K = { anlass: string; anlass_titel: string; zeile1: string; zeile2: string; zeile2_aus: boolean; rahmen: string; thema: string; geaendert_at: string | null; geaendert_von: string | null;
+    logo: { position: string; modus: string } | null; logo_position: string; logo_modus: string;
     zeile1_eingabe: string; zeile2_eingabe: string; datum_vorschlag: string; aenderbar: boolean; aenderbar_bis: string };
-  // Fotokarte: Rahmen/Farben/Anlässe kommen aus der Fotobox-Software (src/data/karte-optionen.json)
-  const bildVon = (rahmen: string, thema: string) => `/karten/${optionen.rahmen.find((r) => r.id === rahmen)?.farbwahl ? `${rahmen}-${thema}` : rahmen}.jpg`;
-  const titelVon = (liste: { id: string; titel: string }[], id: string) => liste.find((x) => x.id === id)?.titel ?? id;
+  // Fotokarte: gemeinsamer Baustein mit dem Anfrageformular (src/lib/fotokarte.ts)
   function karteHtml(b: B): string {
     const k = b.karte;
     if (!k) return "";
     const kopf = `<h3 class="text-xl mt-8">Ihre Fotokarte</h3>`;
-    const textVorschau = (z1: string, z2: string, aus: boolean, rahmen: string) => rahmen === "nur_foto" ? "Nur das Foto, ohne Text" : `«${esc(z1)}»${aus ? "" : ` · «${esc(z2)}»`}`;
+    const logoUrl = `/api/konto/logo/${encodeURIComponent(b.number)}`;
     if (!k.aenderbar) {
+      const ohneText = k.rahmen === "nur_foto" || (k.logo && k.logo.modus === "nur_logo");
       return `${kopf}<div class="mt-3 flex flex-wrap gap-5 items-start"><img src="${bildVon(k.rahmen, k.thema)}" alt="Beispiel Ihres Rahmens" width="300" height="200" class="border border-line w-[300px] max-w-full h-auto">
-        <div><p>${textVorschau(k.zeile1, k.zeile2, k.zeile2_aus, k.rahmen)}</p><p class="text-sm text-muted mt-1">${esc(k.anlass_titel || "")}${k.anlass_titel ? " · " : ""}Rahmen «${esc(titelVon(optionen.rahmen, k.rahmen))}» · Farben «${esc(titelVon(optionen.themen, k.thema))}»</p>
+        <div><p>${ohneText ? "Ohne Text" : `«${esc(k.zeile1)}»${k.zeile2_aus ? "" : ` · «${esc(k.zeile2)}»`}`}</p>
+        <p class="text-sm text-muted mt-1">${esc(k.anlass_titel || "")}${k.anlass_titel ? " · " : ""}Rahmen «${esc(titelVon(KARTE.rahmen, k.rahmen))}» · Farben «${esc(titelVon(KARTE.themen, k.thema))}»</p>
+        ${k.logo ? `<p class="text-sm text-muted mt-1"><img src="${logoUrl}" alt="Ihr Logo" class="inline max-h-8 w-auto align-middle"> ${esc(titelVon(KARTE.logo_positionen, k.logo.position))}</p>` : ""}
         <p class="text-sm text-muted mt-3">Änderungen sind nur bis ${datumCh(k.aenderbar_bis)} im Kundenkonto möglich. Danach helfen wir Ihnen gerne persönlich.</p></div></div>`;
     }
-    const opt = (liste: { id: string; titel: string }[], wahl: string, leer?: string) => (leer ? `<option value="">${leer}</option>` : "") + liste.map((x) => `<option value="${x.id}"${x.id === wahl ? " selected" : ""}>${esc(x.titel)}</option>`).join("");
+    const w = { anlass: k.anlass, zeile1: k.zeile1_eingabe || k.zeile1, zeile2: k.zeile2_eingabe, zeile2_aus: k.zeile2_aus, rahmen: k.rahmen, thema: k.thema,
+      logo_position: k.logo_position, logo_modus: k.logo_modus };
     return `${kopf}<p class="text-sm text-muted">So sehen Ihre gedruckten Fotos aus. Änderbar bis ${datumCh(k.aenderbar_bis)}.</p>
-      <form class="karte-form mt-4 grid gap-4" data-buchung="${esc(b.number)}" data-datum="${esc(k.datum_vorschlag)}">
-        <div class="grid sm:grid-cols-2 gap-4">
-          <div><label class="feld-label">Anlass</label><select class="feld" name="anlass">${opt(optionen.anlaesse, k.anlass, "Bitte wählen")}</select></div>
-          <div><label class="feld-label">Farben <span class="font-normal text-muted">(für schlichte Rahmen)</span></label><select class="feld" name="thema">${opt(optionen.themen, k.thema)}</select></div>
-          <div><label class="feld-label">Zeile 1 <span class="font-normal text-muted">(z. B. eure Namen)</span></label><input class="feld" name="zeile1" maxlength="60" value="${esc(k.zeile1_eingabe || k.zeile1)}"></div>
-          <div><label class="feld-label">Zeile 2 <span class="font-normal text-muted">(leer = Datum)</span></label><input class="feld" name="zeile2" maxlength="60" value="${esc(k.zeile2_eingabe)}" placeholder="${esc(k.datum_vorschlag)}"></div>
-        </div>
-        <label class="flex gap-2 items-center text-sm"><input type="checkbox" name="zeile2_aus"${k.zeile2_aus ? " checked" : ""}> Zeile 2 weglassen</label>
-        <fieldset><legend class="feld-label">Rahmen</legend>
-          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">${optionen.rahmen.map((r) => `<label class="block border border-line p-2 cursor-pointer has-[:checked]:border-charcoal has-[:checked]:ring-2 has-[:checked]:ring-charcoal">
-            <input type="radio" name="rahmen" value="${r.id}" class="sr-only"${r.id === k.rahmen ? " checked" : ""}>
-            <img data-rahmen="${r.id}" src="${bildVon(r.id, k.thema)}" alt="" loading="lazy" width="300" height="200" class="w-full h-auto">
-            <span class="block text-sm font-semibold mt-1">${esc(r.titel)}</span></label>`).join("")}</div>
-        </fieldset>
-        <div class="bg-white border border-line p-4"><p class="text-sm text-muted">Auf Ihrer Karte steht:</p><p class="karte-text font-semibold mt-1"></p>
-          <p class="text-xs text-muted mt-2">Die Bilder oben zeigen Beispieltext; gedruckt wird Ihr Text.</p></div>
+      <form class="karte-form mt-4 grid gap-4" data-buchung="${esc(b.number)}" data-datum="${esc(k.datum_vorschlag)}"${k.logo ? ` data-logo="${logoUrl}"` : ""}>
+        ${karteFelder(w, { datum: k.datum_vorschlag, logo: k.logo ? { url: logoUrl } : null })}
         <div class="flex flex-wrap items-center gap-4"><button class="btn btn-primary" type="submit">Fotokarte speichern</button><p class="karte-meldung meldung" hidden role="status"></p></div>
         ${k.geaendert_at ? `<p class="text-xs text-muted">Zuletzt gespeichert am ${datumCh(k.geaendert_at.slice(0, 10))}${k.geaendert_von === "inhaber" ? " (durch uns angepasst)" : ""}.</p>` : ""}
       </form>`;
   }
   function karteFormulareVerbinden() {
     document.querySelectorAll<HTMLFormElement>("form.karte-form").forEach((f) => {
-      const feld = (n: string) => f.elements.namedItem(n) as HTMLInputElement & HTMLSelectElement;
-      const rahmen = () => (f.querySelector<HTMLInputElement>('input[name="rahmen"]:checked')?.value ?? "klassisch");
-      const aktualisieren = () => {
-        f.querySelectorAll<HTMLImageElement>("img[data-rahmen]").forEach((i) => (i.src = bildVon(i.dataset.rahmen!, feld("thema").value)));
-        const z2 = feld("zeile2").value.trim() || f.dataset.datum!;
-        f.querySelector(".karte-text")!.textContent = rahmen() === "nur_foto" ? "Nur das Foto, ohne Text" : `«${feld("zeile1").value.trim()}»${feld("zeile2_aus").checked ? "" : ` · «${z2}»`}`;
-      };
-      // Anlass gewählt und Rahmen noch nicht selbst geändert → passenden Vorschlag setzen
-      let rahmenSelbst = false;
-      f.addEventListener("change", (e) => {
-        const ziel = e.target as HTMLInputElement;
-        if (ziel.name === "rahmen") rahmenSelbst = true;
-        if (ziel.name === "anlass" && !rahmenSelbst) {
-          const a = optionen.anlaesse.find((x) => x.id === ziel.value);
-          if (a) { f.querySelector<HTMLInputElement>(`input[name="rahmen"][value="${a.rahmen}"]`)!.checked = true; feld("thema").value = a.thema; }
-        }
-        aktualisieren();
-      });
-      f.addEventListener("input", aktualisieren);
-      aktualisieren();
+      const k = karteVerbinden(f, () => f.dataset.datum ?? "", f.dataset.logo);
       f.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (!f.reportValidity()) return;
         const m = f.querySelector<HTMLElement>(".karte-meldung")!;
-        const r = await post<{ ok?: boolean }>("/api/konto/karte", { buchung: f.dataset.buchung, anlass: feld("anlass").value, zeile1: feld("zeile1").value,
-          zeile2: feld("zeile2").value, zeile2_aus: feld("zeile2_aus").checked, rahmen: rahmen(), thema: feld("thema").value });
+        const r = await post<{ ok?: boolean }>("/api/konto/karte", { buchung: f.dataset.buchung, ...k.werte() });
         m.hidden = false;
         m.className = `karte-meldung meldung ${r.ok ? "meldung-ok" : "meldung-fehler"}`;
         m.textContent = r.ok ? "Gespeichert – so drucken wir Ihre Fotos." : (r.data.text ?? "Speichern nicht möglich.");

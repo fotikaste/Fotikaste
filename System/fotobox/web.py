@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_file, send_from_directory, session
 
 from .ablauf import Fotobox, FotoboxFehler
-from .bild import RAHMEN, ausschnitt, karte_zeichnen, kartentexte
+from .bild import RAHMEN, ausschnitt, karte_zeichnen, kartentexte, logo_laden
 from .galerie import GalerieFehler, R2Galerie
 from .store import STANDARD_EINSTELLUNGEN
 from .themen import THEMEN, thema
@@ -381,8 +381,13 @@ def erstelle_app(box: Fotobox, wlan=None) -> Flask:
         b = min(1800, max(200, int(a.get("breite", 900)) if str(a.get("breite", "")).isdigit() else 900))
         h = round(b * box.e("druck_hoehe_px") / box.e("druck_breite_px"))
         z1, z2 = kartentexte(v)
+        logo_pfad = box.logo_datei(v)
+        if logo_pfad and v.get("logo_modus") == "nur_logo":
+            z1 = z2 = ""
         karte = karte_zeichnen(beispielfoto(), breite=b, hoehe=h, thema_name=thema_name,
-                               zeile1=z1, zeile2=z2, rahmen=rahmen)
+                               zeile1=z1, zeile2=z2, rahmen=rahmen,
+                               logo=logo_laden(logo_pfad) if logo_pfad else None,
+                               logo_position=v.get("logo_position") or "unten_rechts")
         puffer = io.BytesIO()
         karte.save(puffer, "JPEG", quality=85)
         puffer.seek(0)

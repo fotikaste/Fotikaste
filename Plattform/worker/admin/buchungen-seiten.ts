@@ -7,6 +7,7 @@ import { esc } from "../lib/http";
 import { chf } from "../lib/preis";
 import { chfFeld, rahmen, STATUS, zeit } from "./layout";
 import { eventFormular, geraeteOptionen } from "./fotobox";
+import { anlassTitel, datumLang, KARTE_OPTIONEN } from "../lib/karte";
 import { buchungFinanzTeil } from "./finanzen";
 import { konflikte } from "./buchungen";
 
@@ -141,7 +142,20 @@ ${schreiben ? `<form method="post" action="${basis}/notiz"><div class="felder"><
   return rahmen(u, `Buchung ${b.number}`, "/admin/buchungen", inhalt, url);
 }
 
+/** Fotokarte aus der Anfrage (vor dem Bestätigen; danach steht sie im Event und ist dort änderbar). */
+function anfrageKarte(b: Record<string, unknown>): string {
+  if (b.status !== "request") return "";
+  const s = (k: string) => String(b[k] ?? "");
+  const titel = (liste: { id: string; titel: string }[], id: string) => liste.find((x) => x.id === id)?.titel ?? id;
+  const text = s("rahmen") === "nur_foto" || (b.logo_key && s("logo_modus") === "nur_logo") ? "ohne Text"
+    : `«${esc(s("karte_zeile1") || s("contact_name"))}»${Number(b.karte_zeile2_aus) ? "" : ` · «${esc(s("karte_zeile2") || datumLang(s("event_day")))}»`}`;
+  return `<h2>Fotokarte (aus der Anfrage)</h2><p>${esc(anlassTitel(s("anlass")) || "Anlass offen")} · ${text} · Rahmen «${esc(titel(KARTE_OPTIONEN.rahmen, s("rahmen")))}» · Farben «${esc(titel(KARTE_OPTIONEN.themen, s("thema")))}»</p>
+${b.logo_key ? `<p><img src="/admin/buchungen/${esc(s("id"))}/logo" alt="Logo des Kunden" style="max-width:220px;max-height:160px;border:1px solid var(--line);background:#eee"><br><span class="klein">${esc(titel(KARTE_OPTIONEN.logo_modi, s("logo_modus")))} · ${esc(titel(KARTE_OPTIONEN.logo_positionen, s("logo_position")))}</span></p>` : '<p class="klein">Kein Logo.</p>'}
+<p class="klein">Beim Bestätigen wird diese Fotokarte ins Event übernommen.</p>`;
+}
+
 async function eventTeil(env: Env, u: AdminUser, b: Record<string, unknown>): Promise<string> {
+  if (b.status === "request") return anfrageKarte(b);
   if (!u.permissions.includes("devices:manage") || !["confirmed", "completed"].includes(String(b.status))) return "";
   const ev = await env.DB.prepare("SELECT e.id, e.name, e.status, d.name AS geraet FROM events e LEFT JOIN devices d ON d.id = e.device_id WHERE e.booking_id = ?1")
     .bind(b.id).first<{ id: string; name: string; status: string; geraet: string | null }>();

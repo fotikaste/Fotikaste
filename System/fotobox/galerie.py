@@ -269,6 +269,18 @@ class PlattformGalerie(Galerie):
         _, antwort = self._anfrage("GET", "/events", zeitlimit=15)
         return [e for e in antwort.get("events", []) if isinstance(e, dict) and e.get("id")]
 
+    def logo(self, event_id: str) -> bytes:
+        """Firmenlogo eines Events (PNG/JPG, höchstens 2 MB) für den Druck."""
+        req = urllib.request.Request(f"{self.basis}/api/device/v1/events/{event_id}/logo",
+                                     headers={"Authorization": f"Bearer {self._token}", "User-Agent": "Fotobox"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.read(2_500_000)
+        except urllib.error.HTTPError as e:
+            raise GalerieFehler(f"Plattform antwortet {e.code} (Logo)") from e
+        except (urllib.error.URLError, OSError) as e:
+            raise GalerieFehler(f"Keine Verbindung zur Plattform: {e}") from e
+
     def event_starten(self, event_id: str) -> None:
         """Der Webseite melden: Diese Fotobox läuft jetzt für dieses Event (dort wird es aktiv)."""
         self._anfrage("POST", f"/events/{event_id}/start", json_daten={}, zeitlimit=15)

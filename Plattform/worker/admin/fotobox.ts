@@ -112,11 +112,14 @@ export async function eventBeimBestaetigen(env: Env, b: { id: string; number: st
   const geraete = await env.DB.prepare("SELECT id FROM devices WHERE active = 1 LIMIT 2").all<{ id: string }>();
   const geraet = geraete.results.length === 1 ? geraete.results[0]!.id : null;
   const s = await einstellungen(env);
-  // Fotokarte startet mit dem Namen aus der Anfrage; der Kunde passt sie im Kundenkonto an (Rahmen/Farben: Standard der Spalten)
+  // Fotokarte aus der Anfrage übernehmen (leere Zeile 1 → Name aus der Anfrage); der Kunde kann im Kundenkonto noch ändern
   return env.DB.prepare(
-    `INSERT INTO events (id, booking_id, device_id, name, event_day, retention_until, karte_zeile1)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?4 WHERE EXISTS (SELECT 1 FROM bookings WHERE id = ?2 AND status = 'request')
-       AND NOT EXISTS (SELECT 1 FROM events WHERE booking_id = ?2)`,
+    `INSERT INTO events (id, booking_id, device_id, name, event_day, retention_until, karte_zeile1,
+        anlass, karte_zeile2, karte_zeile2_aus, rahmen, thema, logo_position, logo_modus, karte_version, karte_geaendert_at, karte_geaendert_von)
+     SELECT ?1, b.id, ?3, ?4, ?5, ?6, CASE WHEN b.karte_zeile1 != '' OR b.logo_modus = 'nur_logo' THEN b.karte_zeile1 ELSE ?4 END,
+        b.anlass, b.karte_zeile2, b.karte_zeile2_aus, b.rahmen, b.thema, b.logo_position, b.logo_modus,
+        CASE WHEN b.anlass != '' THEN 1 ELSE 0 END, CASE WHEN b.anlass != '' THEN b.created_at END, CASE WHEN b.anlass != '' THEN 'kunde' END
+     FROM bookings b WHERE b.id = ?2 AND b.status = 'request' AND NOT EXISTS (SELECT 1 FROM events WHERE booking_id = ?2)`,
   ).bind(zufallsId(), b.id, geraet, eventNameAusBuchung(b), b.event_day, plusTage(b.event_day, Number(s.gallery_retention_days ?? 30)));
 }
 
@@ -139,7 +142,7 @@ export async function eventAnlegen(env: Env, u: AdminUser, form: Map<string, str
 }
 
 /** Fotokarte im Admin: zeigt, was der Kunde gewählt hat (und wann), und lässt den Inhaber jederzeit ändern. */
-function karteFormular(b: string, e: EventKarteZeile): string {
+function karteFormular(b: string, e: EventKarteZeile & { bid?: string | null }): string {
   const k = karteFertig(e);
   const opt = (liste: { id: string; titel: string }[], wahl: string, leer?: string) =>
     (leer !== undefined ? `<option value="">${esc(leer)}</option>` : "") + liste.map((x) => `<option value="${esc(x.id)}"${x.id === wahl ? " selected" : ""}>${esc(x.titel)}</option>`).join("");
@@ -153,8 +156,11 @@ function karteFormular(b: string, e: EventKarteZeile): string {
   <div><label><input type="checkbox" name="zeile2_aus"${e.karte_zeile2_aus ? " checked" : ""}> Zeile 2 weglassen</label></div>
   <div><label for="kr">Rahmen</label><select id="kr" name="rahmen">${opt(KARTE_OPTIONEN.rahmen, k.rahmen)}</select></div>
   <div><label for="kt">Farben</label><select id="kt" name="thema">${opt(KARTE_OPTIONEN.themen, k.thema)}</select></div>
+  <div><label for="kp">Logo-Position</label><select id="kp" name="logo_position">${opt(KARTE_OPTIONEN.logo_positionen, e.logo_position)}</select></div>
+  <div><label for="km">Logo</label><select id="km" name="logo_modus">${opt(KARTE_OPTIONEN.logo_modi, e.logo_modus)}</select></div>
   <div style="align-self:end"><button>Fotokarte speichern</button></div></div></form>
-<p><img src="/karten/${esc(KARTE_OPTIONEN.rahmen.find((r) => r.id === k.rahmen)?.farbwahl ? `${k.rahmen}-${k.thema}` : k.rahmen)}.jpg" alt="Beispiel des gewählten Rahmens" width="300" height="200" style="border:1px solid var(--line)"></p>`;
+<p><img src="/karten/${esc(KARTE_OPTIONEN.rahmen.find((r) => r.id === k.rahmen)?.farbwahl ? `${k.rahmen}-${k.thema}` : k.rahmen)}.jpg" alt="Beispiel des gewählten Rahmens" width="300" height="200" style="border:1px solid var(--line)">
+${e.logo_key && e.bid ? ` <img src="/admin/buchungen/${esc(e.bid)}/logo" alt="Logo des Kunden" style="max-width:200px;max-height:200px;border:1px solid var(--line);background:#eee">` : ' <span class="klein">Kein Logo hochgeladen (Position wird dann ignoriert).</span>'}</p>`;
 }
 
 export async function eventKarte(env: Env, u: AdminUser, id: string, form: Map<string, string>): Promise<{ ok: true } | Fehler> {
@@ -166,7 +172,7 @@ export async function eventKarte(env: Env, u: AdminUser, id: string, form: Map<s
 }
 
 export async function eventDetail(env: Env, u: AdminUser, id: string, url: URL): Promise<string | null> {
-  const e = await env.DB.prepare("SELECT e.*, b.number, b.id AS bid FROM events e LEFT JOIN bookings b ON b.id = e.booking_id WHERE e.id = ?1").bind(id).first<Record<string, string | null>>();
+  const e = await env.DB.prepare("SELECT e.*, b.number, b.id AS bid, b.logo_key, b.logo_sha256 FROM events e LEFT JOIN bookings b ON b.id = e.booking_id WHERE e.id = ?1").bind(id).first<Record<string, string | null>>();
   if (!e) return null;
   const fotos = await env.DB.prepare("SELECT id, status, taken_at, web_bytes, thumb_bytes FROM photos WHERE event_id = ?1 AND status != 'deleted' ORDER BY COALESCE(taken_at, created_at)").bind(id).all<{ id: string; status: string; taken_at: string | null; web_bytes: number; thumb_bytes: number }>();
   const fertig = fotos.results.filter((p) => p.status === "ready");

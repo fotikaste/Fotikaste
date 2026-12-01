@@ -51,8 +51,14 @@ const chfGanz = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency
           <label class="wahl mt-4"><input type="checkbox" name="stornierbar" /><span><span class="font-semibold block">Stornierbar (+ {chfGanz(terms.flexCancelChf)})</span><span class="text-sm text-muted">Kostenlose Absage bis {terms.flexCancelDays} Tage vor dem Event. Ohne diese Option kostet eine Absage bis 28 Tage vorher 50 %, danach den ganzen Mietpreis.</span></span></label>
         </fieldset>
 
+        <fieldset class="flex flex-col gap-4">
+          <legend class="text-2xl font-display">5. Ihre Fotokarte</legend>
+          <p class="text-muted mt-2">So sehen die gedruckten Fotos aus: Text, Rahmen, Farben – und auf Wunsch Ihr Logo. Bis 2 Tage vor dem Anlass können Sie im Kundenkonto noch alles ändern.</p>
+          <div id="fotokarte" class="grid gap-4"></div>
+        </fieldset>
+
         <fieldset class="flex flex-col gap-5">
-          <legend class="text-2xl font-display">5. Ihre Angaben</legend>
+          <legend class="text-2xl font-display">6. Ihre Angaben</legend>
           <div class="grid gap-4 sm:grid-cols-2 mt-4">
             <div><label class="feld-label" for="name">Vor- und Nachname</label><input class="feld" id="name" name="name" autocomplete="name" required maxlength="100" /></div>
             <div><label class="feld-label" for="firma">Firma <span class="font-normal text-muted">(optional)</span></label><input class="feld" id="firma" name="firma" autocomplete="organization" maxlength="100" /></div>
@@ -89,6 +95,7 @@ const chfGanz = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency
 
 <script>
   import { chf, plusTage, heuteZurich, post, turnstileToken } from "../lib/format";
+  import { karteFelder, karteVerbinden } from "../lib/fotokarte";
 
   type Pos = { code: string; text: string; qty: number; total_rappen: number };
   type Richtpreis = { positionen: Pos[]; total_rappen: number; preisFix: boolean; km: number | null; ort: string | null; stornoBis: string | null };
@@ -145,20 +152,34 @@ const chfGanz = (n: number) => new Intl.NumberFormat("de-CH", { style: "currency
     if (ev.value) { if (!st.value || st.value > ev.value) st.value = ev.value; if (!en.value || en.value < ev.value) en.value = plusTage(ev.value, 1); }
     aktualisiere();
   });
+  // Fotokarte (Pflicht, vorausgefüllt): Zeile 2 schlägt das Datum des Anlasses vor
+  const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  const datumLang = () => (ev.value ? `${Number(ev.value.slice(8, 10))}. ${MONATE[Number(ev.value.slice(5, 7)) - 1]} ${ev.value.slice(0, 4)}` : "");
+  const kartenTeil = $("fotokarte");
+  kartenTeil.innerHTML = karteFelder({ anlass: "", zeile1: "", zeile2: "", zeile2_aus: false, rahmen: "klassisch", thema: "elegant", logo_position: "unten_rechts", logo_modus: "logo_text" },
+    { datum: "", logo: "hochladen", pflicht: true });
+  const karte = karteVerbinden(kartenTeil, datumLang);
+  ev.addEventListener("change", () => { kartenTeil.querySelector<HTMLInputElement>('[name="zeile2"]')!.placeholder = datumLang() || "Datum des Anlasses"; karte.aktualisieren(); });
+
   let warte: number | undefined;
-  form.addEventListener("change", (e) => { if (e.target !== ev) aktualisiere(); });
+  form.addEventListener("change", (e) => { if (e.target !== ev && !kartenTeil.contains(e.target as Node)) aktualisiere(); });
   plz.addEventListener("input", () => { clearTimeout(warte); warte = window.setTimeout(aktualisiere, 400); });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     for (const el of form.querySelectorAll<HTMLInputElement>("input, textarea")) el.removeAttribute("aria-invalid");
     form.querySelector("[data-fehler]")?.remove();
+    // Fotokarte prüfen (Pflichtfelder, Logo-Format) – Browser zeigt die Meldung direkt am Feld
+    for (const feld of kartenTeil.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")) {
+      if (!feld.checkValidity()) { feld.reportValidity(); feld.focus(); return; }
+    }
     const fd = new FormData(form);
     const btn = $<HTMLButtonElement>("senden");
     btn.disabled = true;
     const r = await post<{ nummer: string; fehler?: string }>("/api/anfrage", {
       wahl: wahl(),
       kontakt: { name: fd.get("name"), firma: fd.get("firma"), email: fd.get("email"), telefon: fd.get("telefon"), strasse: fd.get("strasse"), gaeste: fd.get("gaeste"), nachricht: fd.get("nachricht"), agb: fd.get("agb") === "on" },
+      karte: { ...karte.werte(), logo: karte.logo() },
       turnstile: turnstileToken(form),
     });
     btn.disabled = false;

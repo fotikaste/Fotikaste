@@ -142,5 +142,42 @@
       "rahmen": "klassisch",
       "thema": "elegant"
     }
-  ]
+  ],
+  "logo_positionen": [
+    {
+      "id": "oben_links",
+      "titel": "Oben links"
+    },
+    {
+      "id": "oben_mitte",
+      "titel": "Oben Mitte"
+    },
+    {
+      "id": "oben_rechts",
+      "titel": "Oben rechts"
+    },
+    {
+      "id": "unten_links",
+      "titel": "Unten links"
+    },
+    {
+      "id": "unten_mitte",
+      "titel": "Unten Mitte"
+    },
+    {
+      "id": "unten_rechts",
+      "titel": "Unten rechts"
+    }
+  ],
+  "logo_modi": [
+    {
+      "id": "logo_text",
+      "titel": "Logo und Text"
+    },
+    {
+      "id": "nur_logo",
+      "titel": "Nur Logo (ohne Text)"
+    }
+  ],
+  "logo_max_bytes": 2000000
 }

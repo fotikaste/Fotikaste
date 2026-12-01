@@ -2,6 +2,7 @@
 import type { Env } from "../env";
 import { heuteZurich } from "./datum";
 import { loescheFotos } from "./fotos";
+import { loescheLogo } from "./karte";
 import { versendeAusstehende } from "./mail";
 import { raeumeAuf } from "./ratelimit";
 
@@ -13,6 +14,12 @@ export async function wartung(env: Env, jetzt = new Date()): Promise<{ abgelaufe
   const grenze = new Date(jetzt.getTime() - 7 * 86_400_000).toISOString();
   const liegengeblieben = await loescheFotos(env, "status = 'pending' AND created_at < ?1", [grenze], "system", "Upload nicht abgeschlossen");
   await raeumeAuf(env, 86_400, jetzt.getTime());
+  // Firmenlogos: nach Storno/Ablehnung, nach Ablauf der Galerie oder wenn eine Anfrage nie bestätigt wurde
+  const logos = await env.DB.prepare(
+    `SELECT id FROM bookings WHERE logo_key IS NOT NULL AND (status IN ('cancelled', 'declined') OR (status = 'request' AND event_day < ?1)
+       OR id IN (SELECT booking_id FROM events WHERE booking_id IS NOT NULL AND (retention_until < ?1 OR status = 'archived'))) LIMIT 50`,
+  ).bind(heute).all<{ id: string }>();
+  for (const l of logos.results) await loescheLogo(env, l.id);
   // 3. Datensparsamkeit: abgelaufene Anmeldelinks und Sitzungen, alte E-Mails (Inhalt enthält Personendaten)
   const tag = (n: number) => new Date(jetzt.getTime() - n * 86_400_000).toISOString();
   await env.DB.batch([

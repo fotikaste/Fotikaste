@@ -379,7 +379,8 @@ function zeigeWebEvents(w, plattformAn) {
     const knopf = l && l.aktiv && !l.neue_angaben ? '<span class="marke m-erfolgreich">läuft</span>'
       : `<button class="primaer" data-web-start="${esc(ev.id)}">${l && l.neue_angaben ? 'Neue Angaben übernehmen' : 'Starten'}</button>`;
     return `<tr><td>${datumKurz(ev.tag)}</td><td>${esc(ev.auftragsnummer || '–')}<br><small>${esc(k.anlass_titel || ev.name)}</small></td>
-      <td>${text}${k.geaendert_von === 'kunde' ? '<br><small>vom Kunden gewählt</small>' : ''}</td>
+      <td>${text}${k.geaendert_von === 'kunde' ? '<br><small>vom Kunden gewählt</small>' : ''}
+        ${k.logo ? (ev.logo_bereit ? '<br><span class="marke m-erfolgreich">mit Logo</span>' : '<br><span class="marke m-verworfen">Logo noch nicht geladen – «Aktualisieren» mit Internet</span>') : ''}</td>
       <td>${esc(rahmenTitel[k.rahmen] || k.rahmen)}</td><td>${knopf}</td></tr>`;
   }).join('') : '<tr><td colspan="5"><small>Keine kommenden Events für diese Fotobox.</small></td></tr>');
   $('#web-events-stand').textContent = (w.stand ? `Stand: ${datumKurz(w.stand.slice(0, 10))} ${w.stand.slice(11, 16)}` : 'Noch nie geholt')
@@ -396,7 +397,8 @@ document.addEventListener('click', async (e) => {
     try {
       const r = await api(`/api/betrieb/plattform/events/${b.dataset.webStart}/starten`, {});
       formularGeladen = false;
-      meldung(`Gestartet: ${r.veranstaltung.anlass} ${r.veranstaltung.namen}` + (r.webseite_gemeldet ? '' : ' (Webseite wird informiert, sobald Internet da ist)'));
+      meldung(`Gestartet: ${r.veranstaltung.anlass} ${r.veranstaltung.namen}` + (r.webseite_gemeldet ? '' : ' (Webseite wird informiert, sobald Internet da ist)')
+        + (r.logo_fehlt ? ' – ACHTUNG: Logo fehlt noch, mit Internet «Aktualisieren» und nochmals starten' : ''));
     } catch (err) { meldung(err.text || 'Starten nicht möglich'); }
     b.disabled = false;
     laden();

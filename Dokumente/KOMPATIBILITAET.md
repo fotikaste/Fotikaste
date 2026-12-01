@@ -75,3 +75,4 @@ Die ganze Fotobox lief im Ubuntu (eigene Python-Umgebung `~/fotobox-venv`). Bedi
 | Pi-Update | – | ⛔ nicht ausgeführt, wartet auf Freigabe |
 | 2026-11-30: Auftragsnummer von der Webseite übernehmen, Ordner `<Auftragsnummer>_<Name>_<Kennung>`, alle Fotos (Postkarte + ohne Rahmen) hochladen, Kundenkonto zeigt sie | ✅ 2026-11-30 (lokal, simulierte Kamera, 136 Tests) | ✅ 2026-11-30 Version 5af8d1f: echte Kamera → fotikaste.ch, Gäste-Link zeigt Postkarte und «Ohne Rahmen», Admin zeigt 2 Bilder (Kundenkonto am Pi noch nicht mit echter Buchung geprüft) |
 | 2026-12-01: «Events von der Webseite» – Fotokarte des Kunden per «Starten» übernehmen (auch offline, Start wird nachgeholt) | ✅ 2026-12-01 (lokal, 142 Tests) | ❔ nicht installiert |
+| 2026-12-01: Firmenlogo aus der Anfrage holen (auch offline gespeichert) und im Foto drucken (6 Positionen, «Nur Logo») | ✅ 2026-12-01 (lokal, simulierte Kamera, 145 Tests) | ❔ nicht installiert |

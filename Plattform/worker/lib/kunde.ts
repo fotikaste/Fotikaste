@@ -6,7 +6,7 @@ import type { Env } from "../env";
 import { brand } from "../../src/config/brand";
 import { fehler } from "./http";
 import { sha256, zufallsId } from "./id";
-import { aenderbarBis, datumLang, type EventKarteZeile, KARTE_SPALTEN, karteFertig, kundeDarfAendern, leseKarte, speichereKarte } from "./karte";
+import { aenderbarBis, datumLang, type EventKarteZeile, KARTE_SPALTEN, karteFertig, kundeDarfAendern, leseKarte, logoAntwort, speichereKarte } from "./karte";
 import { mailEinreihen } from "./mail";
 import { zaehle } from "./usage";
 
@@ -113,7 +113,8 @@ export async function buchungenVon(env: Env, customerId: string) {
     if (!e) return null;
     const { version: _v, ...k } = karteFertig(e);
     // Eingaben wie gespeichert (leer = Vorschlag) + was gedruckt wird
-    return { ...k, zeile1_eingabe: e.karte_zeile1, zeile2_eingabe: e.karte_zeile2, datum_vorschlag: datumLang(e.event_day),
+    return { ...k, logo: k.logo ? { position: k.logo.position, modus: k.logo.modus } : null, logo_position: e.logo_position, logo_modus: e.logo_modus,
+      zeile1_eingabe: e.karte_zeile1, zeile2_eingabe: e.karte_zeile2, datum_vorschlag: datumLang(e.event_day),
       aenderbar: kundeDarfAendern(e), aenderbar_bis: aenderbarBis(e.event_day) };
   };
   return {
@@ -133,6 +134,12 @@ export async function buchungenVon(env: Env, customerId: string) {
       bezahlt: bezahlt.results.find((z) => z.booking_id === id)?.summe ?? 0,
     })),
   };
+}
+
+/** Logo der eigenen Buchung anzeigen (Kundenkonto). */
+export async function kundenLogo(env: Env, customerId: string, nummer: string): Promise<Response | null> {
+  const b = await env.DB.prepare("SELECT logo_key FROM bookings WHERE number = ?1 AND customer_id = ?2 AND logo_key IS NOT NULL").bind(nummer, customerId).first<{ logo_key: string }>();
+  return b ? logoAntwort(env, b.logo_key) : null;
 }
 
 /** Fotokarte durch den Kunden speichern – nur eigene Buchung, nur vor der Frist und bevor die Fotobox gestartet hat. */

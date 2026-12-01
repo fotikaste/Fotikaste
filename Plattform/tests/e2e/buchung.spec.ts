@@ -25,6 +25,17 @@ test("Anfrage A–Z: Richtpreis vom Server, Kontakt, Eingang, Admin bestätigt",
   await axe(page);
   await page.screenshot({ path: `test-results/ansicht-${info.project.name}-anfrage.png`, fullPage: true });
 
+  // Fotokarte (Pflicht): Anlass schlägt Rahmen vor, Logo als kleines PNG
+  await page.getByRole("button", { name: "Anfrage senden" }).click();
+  await expect(page.locator("#fotokarte select[name=anlass]")).toBeFocused();   // Browser verlangt den Anlass
+  await page.getByLabel("Anlass").selectOption("firmenanlass");
+  await page.getByLabel(/^Zeile 1/).fill("Firmenfest Test AG");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAAAZUlEQVR42u3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8GcAAcgAAUSbHTUAAAAASUVORK5CYII=", "base64");
+  await page.getByLabel("Logo-Datei").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+  await page.getByLabel("Position im Foto").selectOption("oben_links");
+  await expect(page.locator("#fotokarte .karte-text")).toContainText("Firmenfest Test AG");
+  await expect(page.locator("#fotokarte .karte-logo")).toBeVisible();
+
   await page.getByLabel("Vor- und Nachname").fill("Test Person");
   await page.getByLabel("E-Mail").fill(`e2e.${Date.now()}@example.ch`);
   await page.getByLabel("Telefon").fill("+41 79 000 00 00");
@@ -44,6 +55,10 @@ test("Anfrage A–Z: Richtpreis vom Server, Kontakt, Eingang, Admin bestätigt",
   await page.getByRole("link", { name: nummer }).click();
   await expect(page.getByRole("heading", { name: "Termin prüfen" })).toBeVisible();
   await expect(page.getByText("Frei – die Tage sind im Kalender nicht belegt.")).toBeVisible();
+  // Fotokarte aus der Anfrage mit Logo ist im Admin sichtbar
+  await expect(page.getByRole("heading", { name: "Fotokarte (aus der Anfrage)" })).toBeVisible();
+  await expect(page.getByText("«Firmenfest Test AG»")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Logo des Kunden" })).toBeVisible();
   await page.screenshot({ path: `test-results/ansicht-${info.project.name}-admin-anfrage.png`, fullPage: true });
   await page.getByRole("button", { name: "Anfrage bestätigen" }).click();
   await expect(page.getByRole("status")).toContainText("bestätigt");

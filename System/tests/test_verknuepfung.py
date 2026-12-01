@@ -257,6 +257,105 @@ class OptionenWieAufDerWebseite(unittest.TestCase):
         o = json.loads(pfad.read_text(encoding="utf-8"))
         self.assertEqual([r["id"] for r in o["rahmen"]], list(RAHMEN))
         self.assertEqual([t["id"] for t in o["themen"]], list(THEMEN))
+        from fotobox.bild import LOGO_MODI, LOGO_POSITIONEN
+        self.assertEqual([p["id"] for p in o["logo_positionen"]], list(LOGO_POSITIONEN))
+        self.assertEqual([m["id"] for m in o["logo_modi"]], list(LOGO_MODI))
         for a in o["anlaesse"]:
             self.assertIn(a["rahmen"], RAHMEN)
             self.assertIn(a["thema"], THEMEN)
+
+
+def png_logo() -> bytes:
+    import io
+    from PIL import Image, ImageDraw
+    logo = Image.new("RGBA", (400, 160), (0, 0, 0, 0))
+    ImageDraw.Draw(logo).rounded_rectangle((0, 0, 399, 159), 30, fill=(200, 30, 60, 255))
+    puffer = io.BytesIO()
+    logo.save(puffer, "PNG")
+    return puffer.getvalue()
+
+
+class LogoPlattform(WebEventsPlattform):
+    def do_GET(self):
+        if self.path.endswith("/logo"):
+            if not self._ok():
+                return
+            roh = self.zustand["logo"]
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+            return
+        super().do_GET()
+
+
+class FirmenlogoAufDerKarte(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        self.logo = png_logo()
+        ev = web_event(EVENT, rahmen="klassisch", logo={"position": "oben_links", "modus": "logo_text",
+                                                        "sha256": hashlib.sha256(self.logo).hexdigest()})
+        LogoPlattform.zustand = {"event": None, "events": [ev], "logo": self.logo}
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), LogoPlattform)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.box = neue_box(Path(self.tmp.name))
+        self.basis = f"http://127.0.0.1:{self.server.server_address[1]}"
+        for k, w in {"plattform_url": self.basis, "plattform_token": TOKEN, "galerie_anbieter": "plattform"}.items():
+            self.box.store.setze_einstellung(k, w)
+
+    def tearDown(self):
+        time.sleep(0.3)
+        self.box.store.schliessen()
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def ecke_ist_rot(self, karte_pfad):
+        from PIL import Image
+        from fotobox.bild import layout
+        with Image.open(karte_pfad) as k:
+            x0, y0, x1, y1 = layout(k.width, k.height, "klassisch")["foto"]
+            fw, fh = x1 - x0, y1 - y0   # Mitte des Logos: 24 % Fotobreite, Seitenverhältnis 5:2, Abstand 4 %
+            r, g, b = k.getpixel((round(x0 + fh * 0.04 + fw * 0.12), round(max(y0 + fh * 0.04, k.height * 0.065) + fw * 0.048)))[:3]
+        return r > 150 and g < 90 and b < 110
+
+    def test_logo_wird_geholt_offline_gestartet_und_gedruckt(self):
+        self.box.plattform_events_holen()                                    # zu Hause: Liste und Logo holen
+        self.assertTrue(self.box.plattform_events()["events"][0]["logo_bereit"])
+        self.box.store.setze_einstellung("plattform_url", "http://127.0.0.1:9")   # am Anlass offline
+        r = self.box.plattform_event_starten(EVENT)
+        self.assertFalse(r["logo_fehlt"])
+        v = self.box.store.aktive_veranstaltung()
+        self.assertEqual((v["logo_position"], v["logo_modus"]), ("oben_links", "logo_text"))
+        self.assertTrue((self.box.veranstaltungsordner(v["id"]) / "logo.png").exists())
+        sid = sitzung_mit_foto(self.box)
+        self.assertTrue(self.ecke_ist_rot(self.box.store.sitzung(sid)["karte"]))   # Logo oben links im Foto
+
+    def test_nur_logo_ohne_text_und_logo_entfernt(self):
+        import hashlib
+        LogoPlattform.zustand["events"][0]["karte"]["logo"]["modus"] = "nur_logo"
+        self.box.plattform_events_holen()
+        self.box.plattform_event_starten(EVENT)
+        v = self.box.store.aktive_veranstaltung()
+        self.assertEqual(v["logo_modus"], "nur_logo")
+        # Kunde entfernt das Logo (neue Version ohne Logo) → Karte wieder ohne Logo
+        LogoPlattform.zustand["events"] = [web_event(EVENT, version=2, rahmen="klassisch")]
+        self.box.plattform_events_holen()
+        self.box.plattform_event_starten(EVENT)
+        v = self.box.store.aktive_veranstaltung()
+        self.assertEqual(v["logo_position"], "")
+        self.assertFalse((self.box.veranstaltungsordner(v["id"]) / "logo.png").exists())
+        sid = sitzung_mit_foto(self.box)
+        self.assertFalse(self.ecke_ist_rot(self.box.store.sitzung(sid)["karte"]))
+        self.assertTrue(hashlib)   # (Import genutzt)
+
+    def test_falsches_logo_wird_nicht_verwendet(self):
+        import hashlib
+        kaputt = b"\x89PNG\r\n\x1a\n" + b"x" * 500
+        LogoPlattform.zustand["logo"] = kaputt
+        LogoPlattform.zustand["events"][0]["karte"]["logo"]["sha256"] = hashlib.sha256(kaputt).hexdigest()
+        self.box.plattform_events_holen()
+        self.assertFalse(self.box.plattform_events()["events"][0]["logo_bereit"])
+        self.assertTrue(self.box.plattform_event_starten(EVENT)["logo_fehlt"])

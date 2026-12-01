@@ -9,6 +9,10 @@ export async function sha256(text: string): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
 }
 
+export async function sha256Bytes(daten: Uint8Array): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", daten)));
+}
+
 export function clientIp(request: Request): string {
   return request.headers.get("CF-Connecting-IP") ?? "unbekannt";
 }

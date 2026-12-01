@@ -318,3 +318,63 @@ function plusTageTest(n: number): string {
   const heute = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return new Date(Date.parse(`${heute}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 }
+
+describe("Fotokarte und Logo schon in der Anfrage", () => {
+  const LOGO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAAAZUlEQVR42u3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8GcAAcgAAUSbHTUAAAAASUVORK5CYII=", "base64");
+  let ip = 0;
+  async function anfrage(tag: string, karte?: Record<string, unknown>) {
+    const r = await handle(new Request(`${BASE}/api/anfrage`, {
+      method: "POST", headers: { "Content-Type": "application/json", Origin: BASE, "CF-Connecting-IP": `10.77.0.${++ip}` },
+      body: JSON.stringify({ wahl: { paket: "premium", event: tag, start: tag, ende: tag, lieferung: false, stornierbar: false },
+        kontakt: { name: "Logo Kunde", firma: "Test AG", email: `logo.${Date.now()}.${ip}@example.ch`, telefon: "+41 79 111 11 11", agb: true }, karte }),
+    }), await makeEnv());
+    return { status: r.status, data: (await r.json()) as { nummer?: string; text?: string } };
+  }
+  const KARTE = { anlass: "firmenanlass", zeile1: "Firmenfest Test AG", zeile2: "", zeile2_aus: false, rahmen: "klassisch", thema: "minimal", logo_position: "oben_links", logo_modus: "logo_text" };
+  const buchungVon = async (nummer: string) => (await db()).prepare("SELECT * FROM bookings WHERE number = ?1").bind(nummer).first<Record<string, unknown>>();
+
+  it("Anfrage speichert Karte und Logo; Bestätigen übernimmt sie ins Event; Fotobox holt das Logo", async () => {
+    const r = await anfrage("2027-08-20", { ...KARTE, logo: { daten: LOGO.toString("base64") } });
+    expect(r.status, r.data.text).toBe(201);
+    const b = (await buchungVon(r.data.nummer!))!;
+    expect(b).toMatchObject({ anlass: "firmenanlass", karte_zeile1: "Firmenfest Test AG", rahmen: "klassisch", thema: "minimal", logo_position: "oben_links", logo_typ: "image/png", logo_bytes: LOGO.byteLength });
+    expect(new Uint8Array(await (await (await fotos()).get(String(b.logo_key)))!.arrayBuffer())).toEqual(new Uint8Array(LOGO));
+    expect(await (await admin(`/admin/buchungen/${b.id}`)).text()).toContain("Fotokarte (aus der Anfrage)");
+    expect((await admin(`/admin/buchungen/${b.id}/logo`)).status).toBe(200);
+
+    const box6 = await neuesGeraet("Box Logo");
+    expect((await handle(new Request(`${BASE}/api/admin/buchungen/${b.id}/bestaetigen`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json", Origin: BASE, "Cf-Access-Jwt-Assertion": await jwt({ email: "inhaber@example.ch" }) } }), await makeEnv())).status).toBe(200);
+    const ev = (await (await db()).prepare("SELECT * FROM events WHERE booking_id = ?1").bind(b.id).first<Record<string, unknown>>())!;
+    expect(ev).toMatchObject({ anlass: "firmenanlass", karte_zeile1: "Firmenfest Test AG", thema: "minimal", logo_position: "oben_links", karte_geaendert_von: "kunde" });
+    await (await db()).prepare("UPDATE events SET device_id = ?2 WHERE id = ?1").bind(ev.id, box6.id).run();
+    const liste = (await (await geraet(box6.token, "/events")).json()) as { events: { id: string; karte: { logo: { position: string; sha256: string } | null } }[] };
+    expect(liste.events[0]!.karte.logo).toMatchObject({ position: "oben_links", sha256: sha(LOGO) });
+    const l = await geraet(box6.token, `/events/${ev.id}/logo`);
+    expect(l.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await l.arrayBuffer())).toEqual(new Uint8Array(LOGO));
+    const fremd = await neuesGeraet("Box Logo fremd");
+    expect((await geraet(fremd.token, `/events/${ev.id}/logo`)).status).toBe(404);
+
+    // Storno → nächtliche Wartung löscht das Logo und gibt den Speicher frei
+    const vorher = (await (await db()).prepare("SELECT used_bytes FROM storage_budget").first<{ used_bytes: number }>())!.used_bytes;
+    expect((await admin(`/admin/buchungen/${b.id}/stornieren`, {})).status).toBe(303);
+    await wartung(await makeEnv());
+    expect((await buchungVon(r.data.nummer!))?.logo_key).toBeNull();
+    expect(await (await fotos()).head(String(b.logo_key))).toBeNull();
+    expect((await (await db()).prepare("SELECT used_bytes FROM storage_budget").first<{ used_bytes: number }>())!.used_bytes).toBe(vorher - LOGO.byteLength);
+  });
+
+  it("Pflichtfelder, falsches Logo und zu grosses Logo werden abgelehnt; nur Logo ohne Text ist erlaubt", async () => {
+    expect((await anfrage("2027-08-23", { ...KARTE, anlass: "" })).status).toBe(400);
+    expect((await anfrage("2027-08-23", { ...KARTE, zeile1: "" })).status).toBe(400);
+    expect((await anfrage("2027-08-23", { ...KARTE, logo_position: "irgendwo" })).status).toBe(400);
+    const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(200)]);
+    expect((await anfrage("2027-08-23", { ...KARTE, logo: { daten: gif.toString("base64") } })).data.text).toContain("PNG oder JPG");
+    const riesig = Buffer.concat([LOGO.subarray(0, 8), Buffer.alloc(2_100_000)]);
+    expect((await anfrage("2027-08-23", { ...KARTE, logo: { daten: riesig.toString("base64") } })).status).toBe(400);
+    const nurLogo = await anfrage("2027-08-24", { ...KARTE, zeile1: "", logo_modus: "nur_logo", logo: { daten: LOGO.toString("base64") } });
+    expect(nurLogo.status).toBe(201);
+    // ältere Aufrufe ohne Karte: Standard (Name aus der Anfrage beim Bestätigen)
+    expect((await anfrage("2027-08-25")).status).toBe(201);
+  });
+});

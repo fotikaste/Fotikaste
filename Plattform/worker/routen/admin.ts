@@ -18,6 +18,7 @@ import { formFehler, formular, MELDUNGEN, rappenAus, zurueck } from "../admin/la
 import { uebersicht } from "../admin/seite";
 import { anlageErfassen, aufwandSpeichern, ausgabeErfassen, csvExport, eintragLoeschen, finanzenSeite, fixkostenErfassen, zahlungErfassen, zahlungLoeschen } from "../admin/finanzen";
 import { adminFoto, eventAnlegen, eventDetail, eventGeraet, eventKarte, eventStatus, eventsSeite, geraetAnlegen, geraeteSeite, geraetToken, geraetWiderrufen } from "../admin/fotobox";
+import { logoAntwort } from "../lib/karte";
 
 type Seite = (env: Env, u: AdminUser, url: URL) => Promise<string | null>;
 type Aktion = (env: Env, u: AdminUser, form: Map<string, string>, teile: string[], url: URL) => Promise<Fehler | Record<string, unknown>>;
@@ -94,6 +95,13 @@ export async function adminRoute(request: Request, env: Env, pfad: string): Prom
       const u = await verlangeRecht(request, env, "finance:read");
       if (u instanceof Response) return u;
       return csvExport(env, url);
+    }
+    const logo = pfad.match(/^\/admin\/buchungen\/([0-9a-f]{32})\/logo$/);
+    if (logo) {
+      const u = await verlangeRecht(request, env, "bookings:read");
+      if (u instanceof Response) return u;
+      const b = await env.DB.prepare("SELECT logo_key FROM bookings WHERE id = ?1 AND logo_key IS NOT NULL").bind(logo[1]).first<{ logo_key: string }>();
+      return b ? logoAntwort(env, b.logo_key) : null;
     }
     const foto = pfad.match(/^\/admin\/events\/([0-9a-f]{32})\/foto\/([0-9a-f]{32})\/(web|thumb)$/);
     if (foto) {

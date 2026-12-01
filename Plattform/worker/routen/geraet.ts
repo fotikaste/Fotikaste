@@ -9,7 +9,7 @@ import { fehler, json } from "../lib/http";
 import { begrenze } from "../lib/ratelimit";
 import { protokolliere } from "../lib/audit";
 import { heuteZurich, plusTage } from "../lib/datum";
-import { type EventKarteZeile, KARTE_SPALTEN, karteFertig } from "../lib/karte";
+import { type EventKarteZeile, KARTE_SPALTEN, karteFertig, logoAntwort } from "../lib/karte";
 
 const zahl = (s: Record<string, unknown>, k: string, std: number) => (typeof s[k] === "number" ? (s[k] as number) : std);
 
@@ -47,6 +47,16 @@ export async function geraeteRoute(request: Request, env: Env, pfad: string): Pr
       events: r.results.map((e) => ({ id: e.id, name: e.name, tag: e.event_day, status: e.status, auftragsnummer: e.auftragsnummer ?? "", karte: karteFertig(e) })),
       serverzeit: new Date().toISOString(),
     });
+  }
+
+  // Firmenlogo eines Events dieser Fotobox (die Fotobox speichert es für den Druck, auch offline)
+  const logo = pfad.match(/^\/api\/device\/v1\/events\/([0-9a-f]{32})\/logo$/);
+  if (logo && m === "GET") {
+    const l = await env.DB.prepare(
+      "SELECT b.logo_key FROM events e JOIN bookings b ON b.id = e.booking_id WHERE e.id = ?1 AND e.device_id = ?2 AND e.status != 'archived' AND b.logo_key IS NOT NULL",
+    ).bind(logo[1], g.deviceId).first<{ logo_key: string }>();
+    const r = l ? await logoAntwort(env, l.logo_key) : null;
+    return r ?? fehler(404, "logo", "Kein Logo für dieses Event.");
   }
 
   // «Starten» am Pi: dieses Event wird aktiv, ein bisher aktives derselben Fotobox abgeschlossen (die Fotobox meldet nur, was sie tut)

@@ -9,6 +9,7 @@ import type { Env } from "../env";
 import { brand } from "../../src/config/brand";
 import { heuteZurich, istTag, plusTage, tageVonBis, tageZwischen } from "./datum";
 import { zufallsId } from "./id";
+import { anlassTitel, type Karte, leseKarte, leseLogo, speichereLogo } from "./karte";
 import { mailEinreihen, type Mail } from "./mail";
 import { chf, fahrtRappen, findeZone, geschaetzteKm, luftlinieKm, position, summe, zusatztage, type Position, type Zone } from "./preis";
 
@@ -255,13 +256,19 @@ function anfrageText(nummer: string, a: Angebot, k: Kontakt, origin: string): st
  * Anfrage speichern (Status «request»). Belegt KEINEN Tag und verrät nichts über die Verfügbarkeit:
  * Die Antwort ist für freie und belegte Termine gleich. Interne Hinweise (kurzfristig, Kalender belegt …) sieht nur der Inhaber.
  */
-export async function stelleAnfrage(env: Env, rohWahl: unknown, rohKontakt: unknown, origin: string, jetzt = new Date()): Promise<{ id: string; nummer: string } | Fehler> {
+export async function stelleAnfrage(env: Env, rohWahl: unknown, rohKontakt: unknown, origin: string, jetzt = new Date(), rohKarte?: unknown): Promise<{ id: string; nummer: string } | Fehler> {
   const wahl = leseWahl(rohWahl);
   if (istFehler(wahl)) return wahl;
   const a = await berechneAngebot(env, wahl, jetzt);
   if (istFehler(a)) return a;
   const k = leseKontakt(rohKontakt, wahl.lieferung);
   if (istFehler(k)) return k;
+  // Fotokarte (Pflicht im Formular; ältere Aufrufe ohne Karte → Standard) und optional ein Logo
+  const ko = rohKarte && typeof rohKarte === "object" ? (rohKarte as Record<string, unknown>) : null;
+  const karte: Karte | string | null = ko ? leseKarte(ko, { anlassPflicht: true }) : null;
+  if (typeof karte === "string") return { status: 400, code: "karte", text: karte };
+  const logo = leseLogo(ko?.logo);
+  if (typeof logo === "string") return { status: 400, code: "logo", text: logo };
   const s = await einstellungen(env);
   const hinweis = [a.grund, a.frei ? null : `Kalender belegt am ${a.belegteTage.map(datumCh).join(", ")}`].filter(Boolean).join(" · ") || null;
   const id = zufallsId();
@@ -280,14 +287,29 @@ export async function stelleAnfrage(env: Env, rohWahl: unknown, rohKontakt: unkn
     ...a.positionen.map((p, i) => env.DB.prepare("INSERT INTO booking_items (booking_id, pos, code, text, qty, unit_rappen, total_rappen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
       .bind(id, i + 1, p.code, p.text, p.qty, p.unit_rappen, p.total_rappen)),
     env.DB.prepare("INSERT INTO booking_history (booking_id, actor, field, new_value) VALUES (?1, 'kunde', 'status', 'request')").bind(id),
+    ...(karte ? [env.DB.prepare(
+      `UPDATE bookings SET anlass = ?2, karte_zeile1 = ?3, karte_zeile2 = ?4, karte_zeile2_aus = ?5, rahmen = ?6, thema = ?7, logo_position = ?8, logo_modus = ?9,
+         logo_key = ?10, logo_typ = ?11, logo_bytes = ?12, logo_sha256 = ?13 WHERE id = ?1`,
+    ).bind(id, karte.anlass, karte.zeile1, karte.zeile2, karte.zeile2_aus ? 1 : 0, karte.rahmen, karte.thema, karte.logo_position, karte.logo_modus,
+      gespeichert?.key ?? null, gespeichert?.typ ?? null, gespeichert?.bytes ?? null, gespeichert?.sha256 ?? null)] : []),
   ];
+  // Logo zuerst privat speichern (Kostenschutz); scheitert die Anfrage danach, wird es wieder gelöscht
+  let gespeichert: { key: string; typ: string; bytes: number; sha256: string } | null = null;
+  if (logo && karte) {
+    const g = await speichereLogo(env, id, logo);
+    if (typeof g === "string") return { status: 507, code: "logo", text: g };
+    gespeichert = g;
+  }
   // Zwei gleichzeitige Anfragen könnten dieselbe Nummer erhalten → UNIQUE schlägt an, der ganze batch wird zurückgerollt, neuer Versuch.
   for (let versuch = 1; ; versuch++) {
     try {
       await env.DB.batch(stmts());
       break;
     } catch (e) {
-      if (!String(e).includes("UNIQUE") || versuch >= 3) throw e;
+      if (!String(e).includes("UNIQUE") || versuch >= 3) {
+        if (gespeichert) await env.PHOTOS.delete(gespeichert.key);
+        throw e;
+      }
     }
   }
   const b = await env.DB.prepare("SELECT number FROM bookings WHERE id = ?1").bind(id).first<{ number: string }>();
@@ -304,6 +326,7 @@ export async function stelleAnfrage(env: Env, rohWahl: unknown, rohKontakt: unkn
         `Event: ${datumCh(w.event)} (Miete ${datumCh(w.start)}–${datumCh(w.ende)}), ${w.lieferung ? `Lieferung ${w.plz} ${a.ort ?? ""}`.trim() : "Selbstabholung"}`,
         `Richtpreis: ${chf(a.total_rappen)}${a.preisFix ? "" : " + Fahrtkosten offen"}`,
         hinweis ? `Hinweis: ${hinweis}` : "Hinweis: keiner – der Termin ist laut Kalender frei.",
+        karte ? `Fotokarte: ${anlassTitel(karte.anlass)} · «${karte.zeile1}» · Rahmen ${karte.rahmen} · Farben ${karte.thema}${gespeichert ? ` · mit Logo (${karte.logo_modus === "nur_logo" ? "nur Logo" : "Logo und Text"}, ${karte.logo_position.replace("_", " ")})` : ""}` : "Fotokarte: noch offen",
         "",
         `Bitte rasch beantworten: ${origin}/admin/buchungen/${id}`,
       ].join("\n"),

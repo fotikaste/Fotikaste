@@ -16,7 +16,7 @@ sys.path.insert(0, str(PLATTFORM.parent / "System"))
 
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
-from fotobox.bild import RAHMEN, karte_zeichnen  # noqa: E402
+from fotobox.bild import LOGO_MODI, LOGO_POSITIONEN, RAHMEN, karte_zeichnen  # noqa: E402
 from fotobox.themen import THEMEN  # noqa: E402
 
 # Anlässe: nur für Übersicht und passende Vorschläge; der Titel wird auf der Fotobox zum «Anlass»
@@ -63,6 +63,9 @@ def main():
                     "farbwahl": v["gruppe"] != "motiv" and k != "nur_foto"} for k, v in RAHMEN.items()],
         "themen": [{"id": k, "titel": v["titel"]} for k, v in THEMEN.items()],
         "anlaesse": ANLAESSE,
+        "logo_positionen": [{"id": k, "titel": v} for k, v in LOGO_POSITIONEN.items()],
+        "logo_modi": [{"id": k, "titel": v} for k, v in LOGO_MODI.items()],
+        "logo_max_bytes": 2_000_000,
     }
     (PLATTFORM / "src" / "data" / "karte-optionen.json").write_text(
         json.dumps(optionen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

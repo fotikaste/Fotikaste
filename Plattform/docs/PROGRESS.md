@@ -2,6 +2,14 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
+## 2026-12-01 – Fotokarte schon in der Anfrage, Firmenlogo (nur lokal, nicht veröffentlicht)
+- Migration `0010_anfrage_karte_logo.sql`: Karte und Logo-Angaben bei der Anfrage (bookings), Logo-Position/-Art beim Event.
+- Anfrageformular: neuer Schritt «5. Ihre Fotokarte» (Anlass und Zeile 1 Pflicht, Rahmen/Farben vorausgewählt), optional Logo (PNG/JPG ≤ 2 MB, an den Bytes geprüft), Position (oben/unten · links/Mitte/rechts) und «Logo und Text» / «Nur Logo»; Vorschau mit Logo. Gemeinsamer Baustein `src/lib/fotokarte.ts` für Anfrage und Kundenkonto.
+- Logo privat in R2 (`logos/<buchung>`), mit Speicherreservierung; Admin sieht Karte und Logo schon in der Anfrage; Bestätigen übernimmt alles ins Event. Nächtliche Wartung löscht Logos nach Storno/Ablehnung, Ablauf der Galerie oder nie bestätigter Anfrage.
+- Geräte-API: Logo pro Event (`/events/<id>/logo`, Prüfsumme in der Liste). Fotobox lädt, prüft und speichert es; druckt es im Foto an der gewählten Stelle (mind. ca. 6 mm vom Rand).
+- Kostenlos (kein Zusatzaufwand, wenige KB pro Logo).
+- Geprüft: Vitest 136/136, Playwright 74/74 (inkl. Logo-Upload und Barrierefreiheit), Fotobox 145/145; lokal Ende-zu-Ende: Anfrage mit Logo → Admin sieht Karte und Logo → bestätigen → Fotobox «Starten» → gedruckte Karte mit Logo unten links und Text.
+
 ## 2026-12-01 – Fotokarte: Kunde gestaltet, Fotobox startet per Knopfdruck (nur lokal, nicht veröffentlicht)
 - Migration `0009_fotokarte.sql`: Event bekommt Anlass, Zeile 1/2, Zeile 2 aus, Rahmen, Farben, Version, wer/wann geändert.
 - `tools/kartenvorschau.py` erzeugt aus der Fotobox-Software `src/data/karte-optionen.json` und 27 Vorschaubilder (`public/karten/`); ein Fotobox-Test prüft, dass die Listen übereinstimmen.

@@ -119,8 +119,52 @@ def _passende_schrift(d: ImageDraw.ImageDraw, text: str, datei: Path, groesse: i
         groesse = int(groesse * 0.93)
 
 
+# Firmenlogo (2026-12-01): sitzt im Foto, Position wählt der Kunde bei der Anfrage
+LOGO_POSITIONEN = {"oben_links": "Oben links", "oben_mitte": "Oben Mitte", "oben_rechts": "Oben rechts",
+                   "unten_links": "Unten links", "unten_mitte": "Unten Mitte", "unten_rechts": "Unten rechts"}
+LOGO_MODI = {"logo_text": "Logo und Text", "nur_logo": "Nur Logo (ohne Text)"}
+STANDARD_LOGO_POSITION = "unten_rechts"
+
+
+def logo_laden(pfad: Path) -> Image.Image | None:
+    """Logo-Datei sicher öffnen (PNG/JPG), auf vernünftige Grösse begrenzen. None, wenn unbrauchbar."""
+    try:
+        with Image.open(pfad) as roh:
+            if roh.format not in ("PNG", "JPEG") or roh.width * roh.height > 40_000_000:
+                return None
+            logo = roh.convert("RGBA")
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+    logo.thumbnail((1600, 1600), Image.LANCZOS)
+    return logo
+
+
+def _logo_einsetzen(karte: Image.Image, lay: dict, logo: Image.Image, position: str, mit_text: bool):
+    """Logo ins Foto setzen: max. ca. 24 % der Fotobreite, mind. ca. 6 mm vom Kartenrand (Beschnitt DS620)."""
+    breite, hoehe = karte.size
+    x0, y0, x1, y1 = lay["foto"]
+    fw, fh = x1 - x0, y1 - y0
+    sicher = round(hoehe * 0.065)
+    abstand = round(min(fw, fh) * 0.04)
+    l = logo.copy()
+    l.thumbnail((max(1, round(fw * 0.24)), max(1, round(fh * 0.22))), Image.LANCZOS)
+    links = max(x0 + abstand, sicher)
+    rechts = min(x1 - abstand, breite - sicher) - l.width
+    oben = max(y0 + abstand, sicher)
+    unten = min(y1 - abstand, hoehe - sicher) - l.height
+    if mit_text and not lay.get("ohne_text"):
+        tx0, ty0, tx1, ty1 = lay["text"]
+        if ty0 < y1:   # Text liegt im Foto (randlos) → Logo unten darüber, nicht in den Text
+            unten = min(unten, ty0 - abstand - l.height)
+    zeile, spalte = (position if position in LOGO_POSITIONEN else STANDARD_LOGO_POSITION).split("_")
+    x = {"links": links, "mitte": (breite - l.width) // 2, "rechts": rechts}[spalte]
+    y = oben if zeile == "oben" else max(oben, unten)
+    karte.paste(l, (int(x), int(y)), l)
+
+
 def karte_zeichnen(foto: Image.Image, *, breite: int, hoehe: int, thema_name: str,
-                   zeile1: str, zeile2: str, rahmen: str = STANDARD_RAHMEN) -> Image.Image:
+                   zeile1: str, zeile2: str, rahmen: str = STANDARD_RAHMEN,
+                   logo: Image.Image | None = None, logo_position: str = STANDARD_LOGO_POSITION) -> Image.Image:
     """Baut die Postkarte als Bild (ohne zu speichern) – auch für die Vorschau auf der Betriebsseite."""
     t = thema(thema_name)
     lay = layout(breite, hoehe, rahmen)
@@ -152,6 +196,10 @@ def karte_zeichnen(foto: Image.Image, *, breite: int, hoehe: int, thema_name: st
         karte.paste(ebene, (0, 0), ebene)
         d = ImageDraw.Draw(karte)
 
+    if logo is not None:
+        _logo_einsetzen(karte, lay, logo, logo_position, bool((zeile1 or "").strip() or (zeile2 or "").strip()))
+        d = ImageDraw.Draw(karte)
+
     if lay.get("ohne_text"):
         return karte
 
@@ -178,12 +226,15 @@ def karte_zeichnen(foto: Image.Image, *, breite: int, hoehe: int, thema_name: st
 
 
 def postkarte(original: Path, ziel: Path, *, breite: int, hoehe: int, dpi: int,
-              thema_name: str, namen: str, datum_text: str, rahmen: str = STANDARD_RAHMEN) -> Path:
+              thema_name: str, namen: str, datum_text: str, rahmen: str = STANDARD_RAHMEN,
+              logo: Path | None = None, logo_position: str = STANDARD_LOGO_POSITION) -> Path:
     """namen = 1. Textzeile (Schreibschrift), datum_text = 2. Zeile. Leer = Zeile weglassen."""
+    logo_bild = logo_laden(logo) if logo else None
     with Image.open(original) as foto:
         foto = ImageOps.exif_transpose(foto).convert("RGB")
         karte = karte_zeichnen(foto, breite=breite, hoehe=hoehe, thema_name=thema_name,
-                               zeile1=namen, zeile2=datum_text, rahmen=rahmen)
+                               zeile1=namen, zeile2=datum_text, rahmen=rahmen,
+                               logo=logo_bild, logo_position=logo_position)
 
     ziel.parent.mkdir(parents=True, exist_ok=True)
     tmp = ziel.with_suffix(".tmp")

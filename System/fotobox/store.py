@@ -172,6 +172,10 @@ class Store:
         # Version der Fotokarte von der Webseite, die zuletzt übernommen wurde (2026-12-01)
         if "karte_version" not in spalten:
             self._q("ALTER TABLE veranstaltungen ADD COLUMN karte_version INTEGER NOT NULL DEFAULT 0")
+        # Firmenlogo (Datei logo.png im Ordner der Veranstaltung); leer = kein Logo
+        for spalte in ("logo_position", "logo_modus"):
+            if spalte not in spalten:
+                self._q(f"ALTER TABLE veranstaltungen ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
         if "original" not in {r["name"] for r in self._q("PRAGMA table_info(uploads)")}:
             # Foto ohne Rahmen zum Upload (nur Plattform); leer = nur die Postkarte
             self._q("ALTER TABLE uploads ADD COLUMN original TEXT NOT NULL DEFAULT ''")
@@ -241,6 +245,9 @@ class Store:
         row = self._q("SELECT * FROM veranstaltungen WHERE plattform_event_id=? AND plattform_event_id != '' "
                       "AND bilder_status='vorhanden' ORDER BY erstellt DESC LIMIT 1", (plattform_event_id,)).fetchone()
         return self._mit_thema(dict(row)) if row else None
+
+    def setze_logo(self, vid, position, modus):
+        self._q("UPDATE veranstaltungen SET logo_position=?, logo_modus=? WHERE id=?", (position, modus, vid))
 
     def setze_karte_version(self, vid, version):
         self._q("UPDATE veranstaltungen SET karte_version=? WHERE id=?", (int(version), vid))

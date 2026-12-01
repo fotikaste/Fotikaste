@@ -3,16 +3,16 @@ import type { Env } from "../env";
 import { berechneAngebot, istFehler, leseWahl, stelleAnfrage, type Angebot, type Fehler } from "../lib/buchung";
 import { fehler, json } from "../lib/http";
 import { clientIp } from "../lib/id";
-import { buchungenVon, fordereLink, kundenFoto, loeseEin, meldeAb, SITZUNG_SEK, sitzungsCookie, speichereKundenkarte, verlangeKunde } from "../lib/kunde";
+import { buchungenVon, fordereLink, kundenFoto, kundenLogo, loeseEin, meldeAb, SITZUNG_SEK, sitzungsCookie, speichereKundenkarte, verlangeKunde } from "../lib/kunde";
 import { versendeAusstehende } from "../lib/mail";
 import { begrenze } from "../lib/ratelimit";
 import { menschGeprueft } from "../lib/turnstile";
 
 const antwortFehler = (e: Fehler) => fehler(e.status, e.code, e.text);
 
-async function body(request: Request): Promise<Record<string, unknown> | null> {
+async function body(request: Request, max = 10_000): Promise<Record<string, unknown> | null> {
   const text = await request.text();
-  if (text.length > 10_000) return null;
+  if (text.length > max) return null;
   try {
     const o = JSON.parse(text);
     return o && typeof o === "object" && !Array.isArray(o) ? o : null;
@@ -48,9 +48,10 @@ export async function oeffentlicheRoute(request: Request, env: Env, pfad: string
   if (pfad === "/api/anfrage" && m === "POST") {
     const zu = await limit(env, request, "anfrage", 10, 3600);
     if (zu) return zu;
-    const b = await body(request);
+    const b = await body(request, 3_000_000);   // Logo als Base64 (höchstens 2 MB)
+    if (!b) return fehler(413, "zu_gross", "Die Anfrage ist zu gross – bitte ein kleineres Logo wählen (höchstens 2 MB).");
     if (!(await menschGeprueft(request, env, b?.turnstile))) return fehler(403, "turnstile", "Die Sicherheitsprüfung ist fehlgeschlagen. Bitte erneut versuchen.");
-    const r = await stelleAnfrage(env, b?.wahl, b?.kontakt, origin);
+    const r = await stelleAnfrage(env, b?.wahl, b?.kontakt, origin, new Date(), b?.karte);
     if (istFehler(r)) return antwortFehler(r);
     await versendeAusstehende(env);
     return json({ nummer: r.nummer }, 201);
@@ -93,6 +94,13 @@ export async function oeffentlicheRoute(request: Request, env: Env, pfad: string
     if (k instanceof Response) return k;
     const r = await kundenFoto(env, k.customerId, foto[1]!, foto[2] as "web" | "thumb");
     return r ?? fehler(404, "nicht_gefunden", "Foto nicht gefunden.");
+  }
+
+  const logo = pfad.match(/^\/api\/konto\/logo\/(FK-[A-Za-z0-9-]{1,30})$/);
+  if (logo && m === "GET") {
+    const k = await verlangeKunde(request, env);
+    if (k instanceof Response) return k;
+    return (await kundenLogo(env, k.customerId, logo[1]!)) ?? fehler(404, "nicht_gefunden", "Kein Logo.");
   }
 
   if (pfad === "/api/konto/karte" && m === "POST") {

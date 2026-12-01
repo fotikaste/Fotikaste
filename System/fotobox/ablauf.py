@@ -160,6 +160,47 @@ class Fotobox:
     def ordner(self, vid: str, art: str) -> Path:
         return self.veranstaltungsordner(vid) / art
 
+    def logo_datei(self, v: dict) -> Path | None:
+        """Logo der Veranstaltung (logo.png im Ordner), nur wenn eine Position gesetzt ist."""
+        if not (v and v.get("logo_position")):
+            return None
+        pfad = self.veranstaltungsordner(v["id"]) / "logo.png"
+        return pfad if pfad.exists() else None
+
+    def _logo_zwischenspeicher(self, event_id: str) -> Path:
+        return self.daten / "logos" / f"{event_id}.png"
+
+    def _logos_holen(self, events: list[dict]):
+        """Logos der kommenden Events herunterladen (nur neue oder geänderte), geprüft und als PNG gespeichert."""
+        import hashlib
+        for ev in events:
+            logo = (ev.get("karte") or {}).get("logo")
+            if not logo:
+                continue
+            ziel = self._logo_zwischenspeicher(ev["id"])
+            merk = ziel.with_suffix(".sha256")
+            if ziel.exists() and merk.exists() and merk.read_text() == str(logo.get("sha256") or ""):
+                continue
+            try:
+                roh = self._plattform_galerie().logo(ev["id"])
+            except GalerieFehler as e:
+                log.warning("Logo für Event %s nicht geladen: %s", ev["id"], e)
+                continue
+            if logo.get("sha256") and hashlib.sha256(roh).hexdigest() != logo["sha256"]:
+                log.warning("Logo für Event %s: Prüfsumme stimmt nicht", ev["id"])
+                continue
+            ziel.parent.mkdir(parents=True, exist_ok=True)
+            tmp = ziel.with_suffix(".roh")
+            tmp.write_bytes(roh)
+            bildlogo = bild.logo_laden(tmp)
+            tmp.unlink(missing_ok=True)
+            if bildlogo is None:
+                log.warning("Logo für Event %s ist kein gültiges PNG/JPG", ev["id"])
+                continue
+            bildlogo.save(ziel, "PNG")
+            merk.write_text(str(logo.get("sha256") or ""))
+            log.info("Logo für Event %s gespeichert", ev["id"])
+
     def _pruefe_aktiv(self, sid):
         if sid != self._aktiv:
             raise FotoboxFehler("sitzung_ungueltig", "Sitzung ist nicht (mehr) aktiv")
@@ -227,9 +268,13 @@ class Fotobox:
             try:
                 vorschau.parent.mkdir(parents=True, exist_ok=True)
                 zeile1, zeile2 = bild.kartentexte(v)
+                logo = self.logo_datei(v)
+                if logo and v.get("logo_modus") == "nur_logo":
+                    zeile1 = zeile2 = ""   # Kunde wollte nur das Logo, ohne Text
                 bild.postkarte(original, karte, breite=int(self.e("druck_breite_px")),
                                hoehe=int(self.e("druck_hoehe_px")), dpi=int(self.e("druck_dpi")),
-                               thema_name=v["thema"], namen=zeile1, datum_text=zeile2, rahmen=v.get("rahmen") or "klassisch")
+                               thema_name=v["thema"], namen=zeile1, datum_text=zeile2, rahmen=v.get("rahmen") or "klassisch",
+                               logo=logo, logo_position=v.get("logo_position") or bild.STANDARD_LOGO_POSITION)
                 bild.vorschau(karte, vorschau)
             except OSError as e:
                 log.exception("Speichern fehlgeschlagen in %s", sid)
@@ -553,6 +598,7 @@ class Fotobox:
         """Kommende Events holen und speichern (wirft GalerieFehler ohne Internet)."""
         events = self._plattform_galerie().events()
         self.store.setze_einstellung("plattform_events", json.dumps(events, ensure_ascii=False))
+        self._logos_holen(events)
         self.store.setze_einstellung("plattform_events_stand", _jetzt())
         log.info("Events von der Webseite geholt: %d", len(events))
         return events
@@ -568,6 +614,7 @@ class Fotobox:
             v = self.store.veranstaltung_von_event(ev["id"])
             ev["lokal"] = {"veranstaltung": v["id"], "aktiv": bool(aktiv and aktiv["id"] == v["id"]),
                            "neue_angaben": int(ev.get("karte", {}).get("version", 0)) > int(v.get("karte_version") or 0)} if v else None
+            ev["logo_bereit"] = self._logo_zwischenspeicher(ev["id"]).exists() if (ev.get("karte") or {}).get("logo") else None
         return {"events": events, "stand": self.e("plattform_events_stand"), "start_offen": self.e("plattform_start_offen")}
 
     def plattform_event_starten(self, event_id: str) -> dict:
@@ -595,10 +642,24 @@ class Fotobox:
                                                   plattform_event_id=event_id)
             self.store.setze_karte(v["id"], rahmen, "", "", bool(k.get("zeile2_aus")))
             self.store.setze_karte_version(v["id"], int(k.get("version") or 0))
+            # Firmenlogo: aus dem Zwischenspeicher in den Ordner der Veranstaltung (Druck geht auch offline)
+            logo, ziel = k.get("logo"), self.veranstaltungsordner(v["id"]) / "logo.png"
+            quelle = self._logo_zwischenspeicher(event_id)
+            if logo and quelle.exists():
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(quelle, ziel)
+                self.store.setze_logo(v["id"], logo.get("position") if logo.get("position") in bild.LOGO_POSITIONEN
+                                      else bild.STANDARD_LOGO_POSITION, "nur_logo" if logo.get("modus") == "nur_logo" else "logo_text")
+            else:
+                ziel.unlink(missing_ok=True)
+                self.store.setze_logo(v["id"], "", "")
+        logo_fehlt = bool(logo) and not quelle.exists()
+        if logo_fehlt:
+            log.warning("Event %s: Logo noch nicht geladen – Karten werden ohne Logo gedruckt", event_id)
         log.info("Event von der Webseite gestartet: %s (%s) → Veranstaltung %s", ev.get("name"), event_id, v["id"])
         self.store.setze_einstellung("plattform_start_offen", event_id)
         gemeldet = self._start_nachholen()
-        return {"veranstaltung": self.store.veranstaltung(v["id"]), "webseite_gemeldet": gemeldet}
+        return {"veranstaltung": self.store.veranstaltung(v["id"]), "webseite_gemeldet": gemeldet, "logo_fehlt": logo_fehlt}
 
     def _start_nachholen(self) -> bool:
         """Offenen Start an die Webseite melden. True = gemeldet (oder nichts offen)."""
