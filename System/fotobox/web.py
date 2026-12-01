@@ -30,7 +30,8 @@ log = logging.getLogger("fotobox")
 # Diese Einstellungen darf der Betreiber über die Betriebsseite ändern (mit Typ).
 # Die PIN gehört nicht dazu – sie hat eine eigene Funktion, die die alte PIN verlangt.
 GEHEIM = {"betreiber_pin", "r2_geheimnis", "plattform_token"}   # werden nie an den Browser zurückgegeben
-NUR_INTERN = {"plattform_event_id", "plattform_event_name", "plattform_url"}   # nur über eigene Prüfungen änderbar
+NUR_INTERN = {"plattform_event_id", "plattform_event_name", "plattform_url",
+              "plattform_events", "plattform_events_stand", "plattform_start_offen"}   # nur über eigene Prüfungen änderbar
 AENDERBAR = {k: type(v) for k, v in STANDARD_EINSTELLUNGEN.items() if k not in GEHEIM | NUR_INTERN}
 ABMELDEN_NACH_S = 15 * 60  # automatische Abmeldung nach 15 Minuten ohne Aktivität
 
@@ -57,7 +58,8 @@ def erstelle_app(box: Fotobox, wlan=None) -> Flask:
     def fotobox_fehler(e: FotoboxFehler):
         status = 409 if e.code in ("beschaeftigt", "sitzung_ungueltig", "keine_wiederholung", "aktion_ungueltig",
                                    "sitzung_laeuft") else 503
-        if e.code in ("abzuege_ungueltig", "auftrag_unbekannt", "veranstaltung_unbekannt", "bestaetigung_fehlt"):
+        if e.code in ("abzuege_ungueltig", "auftrag_unbekannt", "veranstaltung_unbekannt", "bestaetigung_fehlt",
+                      "event_unbekannt", "plattform_aus"):
             status = 400
         # «text» ist nur für den Betreiberbereich gedacht; die Gästeansicht zeigt eigene Texte
         return jsonify({"fehler": e.code, "text": str(e) if str(e) != e.code else ""}), status
@@ -401,6 +403,25 @@ def erstelle_app(box: Fotobox, wlan=None) -> Flask:
                                       str(d.get("datum_text", "")).strip(), t, bool(d.get("aktivieren")),
                                       auftragsnummer=vk[0], plattform_event_id=vk[1])
         return jsonify(v)
+
+    # Kommende Events von der Webseite (mit der Fotokarte des Kunden) – «Starten» übernimmt alles per Knopfdruck
+    @app.get("/api/betrieb/plattform/events")
+    def b_plattform_events():
+        return jsonify(box.plattform_events())
+
+    @app.post("/api/betrieb/plattform/events/aktualisieren")
+    def b_plattform_events_holen():
+        try:
+            box.plattform_events_holen()
+        except GalerieFehler as f:
+            return jsonify({"fehler": "plattform", "text": f"Webseite nicht erreichbar – gespeicherte Liste bleibt ({str(f)[:150]})"}), 502
+        return jsonify(box.plattform_events())
+
+    @app.post("/api/betrieb/plattform/events/<eid>/starten")
+    def b_plattform_event_starten(eid):
+        if not (len(eid) == 32 and all(c in "0123456789abcdef" for c in eid)):
+            return jsonify({"fehler": "event_unbekannt"}), 400
+        return jsonify(box.plattform_event_starten(eid))
 
     @app.get("/api/betrieb/plattform/event")
     def b_plattform_event():

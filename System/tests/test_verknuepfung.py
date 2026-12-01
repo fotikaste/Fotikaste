@@ -139,3 +139,124 @@ class AlteDatenbank(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebEventsPlattform(FalschePlattform):
+    """Nachgebaute Geräte-API mit Eventliste und Start (2026-12-01)."""
+
+    def do_GET(self):
+        if self.path.endswith("/events"):
+            if not self._ok():
+                return
+            self._antwort(200, {"events": self.zustand.get("events", [])})
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        if "/events/" in self.path and self.path.endswith("/start"):
+            if not self._ok():
+                return
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.zustand.setdefault("gestartet", []).append(self.path.split("/")[-2])
+            self._antwort(200, {"ok": True})
+            return
+        super().do_POST()
+
+
+def web_event(eid, version=1, **karte):
+    k = {"anlass": "hochzeit", "anlass_titel": "Hochzeit", "zeile1": "Lea & Noah", "zeile2": "14. Juni 2027",
+         "zeile2_aus": False, "rahmen": "bluetenranke", "thema": "sommer", "version": version, "geaendert_von": "kunde"}
+    k.update(karte)
+    return {"id": eid, "name": "Lea Muster", "tag": "2027-06-14", "status": "planned", "auftragsnummer": "FK-2027-0007", "karte": k}
+
+
+class EventsVonDerWebseite(unittest.TestCase):
+    def setUp(self):
+        WebEventsPlattform.zustand = {"event": None, "events": [web_event(EVENT)]}
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), WebEventsPlattform)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.box = neue_box(Path(self.tmp.name))
+        self.basis = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.box.store.setze_einstellung("plattform_url", self.basis)
+        self.box.store.setze_einstellung("plattform_token", TOKEN)
+        self.box.store.setze_einstellung("galerie_anbieter", "plattform")
+        self.c = erstelle_app(self.box).test_client()
+        self.c.post("/api/betrieb/anmelden", json={"pin": "1234"})
+
+    def tearDown(self):
+        time.sleep(0.3)
+        self.box.store.schliessen()
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def test_ein_knopfdruck_uebernimmt_alles_und_meldet_start(self):
+        liste = self.c.post("/api/betrieb/plattform/events/aktualisieren").get_json()
+        self.assertEqual([e["id"] for e in liste["events"]], [EVENT])
+        self.assertIsNone(liste["events"][0]["lokal"])
+        r = self.c.post(f"/api/betrieb/plattform/events/{EVENT}/starten")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["webseite_gemeldet"])
+        v = self.box.store.aktive_veranstaltung()
+        self.assertEqual((v["anlass"], v["namen"], v["datum_text"], v["rahmen"], v["thema"], v["auftragsnummer"], v["plattform_event_id"]),
+                         ("Hochzeit", "Lea & Noah", "14. Juni 2027", "bluetenranke", "sommer", "FK-2027-0007", EVENT))
+        self.assertTrue(v["ordner"].startswith("FK-2027-0007_Hochzeit-Lea-und-Noah_"))
+        self.assertEqual(WebEventsPlattform.zustand["gestartet"], [EVENT])
+        lokal = self.c.get("/api/betrieb/plattform/events").get_json()["events"][0]["lokal"]
+        self.assertEqual((lokal["aktiv"], lokal["neue_angaben"]), (True, False))
+
+    def test_offline_starten_und_spaeter_melden(self):
+        self.box.plattform_events_holen()                                   # zu Hause mit Internet geholt
+        self.box.store.setze_einstellung("plattform_url", "http://127.0.0.1:9")   # am Anlass kein Internet
+        self.assertEqual(self.c.post("/api/betrieb/plattform/events/aktualisieren").status_code, 502)
+        r = self.c.post(f"/api/betrieb/plattform/events/{EVENT}/starten").get_json()
+        self.assertFalse(r["webseite_gemeldet"])
+        self.assertEqual(self.box.store.aktive_veranstaltung()["namen"], "Lea & Noah")   # läuft trotzdem
+        self.assertEqual(self.box.e("plattform_start_offen"), EVENT)
+        self.box.store.setze_einstellung("plattform_url", self.basis)       # Internet wieder da
+        self.assertTrue(self.box._start_nachholen())
+        self.assertEqual((self.box.e("plattform_start_offen"), WebEventsPlattform.zustand["gestartet"]), ("", [EVENT]))
+
+    def test_neue_angaben_vom_kunden_werden_uebernommen_ohne_neuen_ordner(self):
+        self.box.plattform_events_holen()
+        v1 = self.box.plattform_event_starten(EVENT)["veranstaltung"]
+        WebEventsPlattform.zustand["events"] = [web_event(EVENT, version=2, zeile1="Lea & Noah Muster", rahmen="klassisch", zeile2_aus=True)]
+        self.box.plattform_events_holen()
+        self.assertTrue(self.box.plattform_events()["events"][0]["lokal"]["neue_angaben"])
+        v2 = self.box.plattform_event_starten(EVENT)["veranstaltung"]
+        self.assertEqual(v2["id"], v1["id"])
+        self.assertEqual((v2["namen"], v2["rahmen"], v2["karte_zeile2_aus"], v2["ordner"]), ("Lea & Noah Muster", "klassisch", 1, v1["ordner"]))
+        self.assertEqual(len(self.box.store.veranstaltungen()), 2)          # Standard-Veranstaltung + diese, keine dritte
+
+    def test_unbekannte_werte_und_laufende_sitzung(self):
+        WebEventsPlattform.zustand["events"] = [web_event(EVENT, rahmen="gibtsnicht", thema="neon")]
+        self.box.plattform_events_holen()
+        sid = sitzung_mit_foto(self.box)
+        self.assertEqual(self.c.post(f"/api/betrieb/plattform/events/{EVENT}/starten").status_code, 409)   # Gast ist dran
+        self.box.sitzung_beenden(sid)
+        v = self.box.plattform_event_starten(EVENT)["veranstaltung"]
+        self.assertEqual(v["rahmen"], "klassisch")                          # unbekannt → sicherer Standard
+        self.assertEqual(self.c.post("/api/betrieb/plattform/events/" + "a" * 32 + "/starten").status_code, 400)
+
+    def test_ohne_plattform_keine_liste(self):
+        self.box.store.setze_einstellung("galerie_anbieter", "simuliert")
+        self.assertEqual(self.c.post("/api/betrieb/plattform/events/aktualisieren").status_code, 400)
+
+
+class OptionenWieAufDerWebseite(unittest.TestCase):
+    def test_rahmen_und_farben_stimmen_mit_der_webseite_ueberein(self):
+        """Die Webseite (Kundenkonto) bietet genau die Rahmen und Farben dieser Fotobox an.
+        Schlägt dies fehl: im Ordner Plattform «tools/kartenvorschau.py» ausführen."""
+        import json
+        from fotobox.bild import RAHMEN
+        from fotobox.themen import THEMEN
+        pfad = Path(__file__).resolve().parents[2] / "Plattform" / "src" / "data" / "karte-optionen.json"
+        if not pfad.exists():
+            self.skipTest("Plattform-Ordner nicht vorhanden (z. B. auf dem Pi)")
+        o = json.loads(pfad.read_text(encoding="utf-8"))
+        self.assertEqual([r["id"] for r in o["rahmen"]], list(RAHMEN))
+        self.assertEqual([t["id"] for t in o["themen"]], list(THEMEN))
+        for a in o["anlaesse"]:
+            self.assertIn(a["rahmen"], RAHMEN)
+            self.assertIn(a["thema"], THEMEN)

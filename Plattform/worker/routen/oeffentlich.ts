@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { berechneAngebot, istFehler, leseWahl, stelleAnfrage, type Angebot, type Fehler } from "../lib/buchung";
 import { fehler, json } from "../lib/http";
 import { clientIp } from "../lib/id";
-import { buchungenVon, fordereLink, kundenFoto, loeseEin, meldeAb, SITZUNG_SEK, sitzungsCookie, verlangeKunde } from "../lib/kunde";
+import { buchungenVon, fordereLink, kundenFoto, loeseEin, meldeAb, SITZUNG_SEK, sitzungsCookie, speichereKundenkarte, verlangeKunde } from "../lib/kunde";
 import { versendeAusstehende } from "../lib/mail";
 import { begrenze } from "../lib/ratelimit";
 import { menschGeprueft } from "../lib/turnstile";
@@ -93,6 +93,15 @@ export async function oeffentlicheRoute(request: Request, env: Env, pfad: string
     if (k instanceof Response) return k;
     const r = await kundenFoto(env, k.customerId, foto[1]!, foto[2] as "web" | "thumb");
     return r ?? fehler(404, "nicht_gefunden", "Foto nicht gefunden.");
+  }
+
+  if (pfad === "/api/konto/karte" && m === "POST") {
+    const k = await verlangeKunde(request, env);
+    if (k instanceof Response) return k;
+    const b = await body(request);
+    if (!b) return fehler(400, "json", "Ungültige Eingabe.");
+    const r = await speichereKundenkarte(env, k.customerId, b);
+    return "ok" in r ? json(r) : fehler(r.status, r.code, r.text);
   }
 
   if (pfad === "/api/konto/abmelden" && m === "POST") {

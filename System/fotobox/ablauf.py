@@ -8,6 +8,7 @@ Hier wird entschieden, was erlaubt ist – unabhängig von der Oberfläche:
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 import secrets
@@ -21,6 +22,7 @@ from .drucker import SimulierterDrucker, freier_speicher_mb
 from .galerie import GalerieFehler, PlattformGalerie, R2Galerie, SimulierteGalerie
 from .kamera import KameraFehler, SimulierteKamera, erstelle_kamera, mit_zeitlimit
 from .store import Store, jetzt as _jetzt
+from .themen import THEMEN
 
 log = logging.getLogger("fotobox")
 
@@ -28,6 +30,7 @@ KAMERA_ZEITLIMIT_S = 30  # muss grösser sein als das eigene Zeitlimit der echte
 DRUCK_ZEITLIMIT_S = 120
 MIN_FREIER_SPEICHER_MB = 300
 UPLOAD_INTERVALL_S = 15      # so oft versucht die Fotobox, wartende Fotos hochzuladen
+EVENTS_INTERVALL_S = 600     # so oft holt die Fotobox die kommenden Events von der Webseite (wenn Internet da ist)
 MAX_UPLOAD_VERSUCHE = 200    # danach «fehlgeschlagen» (bei 15 s Abstand ca. 50 Minuten)
 
 
@@ -521,12 +524,96 @@ class Fotobox:
         return hochgeladen
 
     def _galerie_arbeiter(self):
+        zuletzt_events = 0.0
         while True:
             time.sleep(UPLOAD_INTERVALL_S)
             try:
                 self.galerie_abarbeiten()
             except Exception:  # noqa: BLE001 – z. B. Datenbank geschlossen beim Beenden
                 return
+            try:
+                if self.e("galerie_anbieter") == "plattform":
+                    self._start_nachholen()
+                    if time.monotonic() - zuletzt_events > EVENTS_INTERVALL_S:
+                        zuletzt_events = time.monotonic()
+                        self.plattform_events_holen()
+            except GalerieFehler:
+                pass   # kein Internet – später erneut
+            except Exception:  # noqa: BLE001
+                log.exception("Events von der Webseite: unerwarteter Fehler")
+
+    # ---------- Events von der Webseite (Fotokarte des Kunden) ----------
+    def _plattform_galerie(self) -> PlattformGalerie:
+        g = self.galerie
+        if not isinstance(g, PlattformGalerie):
+            raise FotoboxFehler("plattform_aus", "Online-Speicher ist nicht «Fotikaste-Plattform»")
+        return g
+
+    def plattform_events_holen(self) -> list[dict]:
+        """Kommende Events holen und speichern (wirft GalerieFehler ohne Internet)."""
+        events = self._plattform_galerie().events()
+        self.store.setze_einstellung("plattform_events", json.dumps(events, ensure_ascii=False))
+        self.store.setze_einstellung("plattform_events_stand", _jetzt())
+        log.info("Events von der Webseite geholt: %d", len(events))
+        return events
+
+    def plattform_events(self) -> dict:
+        """Gespeicherte Liste (auch offline) mit Hinweis, was davon schon auf der Fotobox läuft."""
+        try:
+            events = json.loads(self.e("plattform_events") or "[]")
+        except ValueError:
+            events = []
+        aktiv = self.store.aktive_veranstaltung()
+        for ev in events:
+            v = self.store.veranstaltung_von_event(ev["id"])
+            ev["lokal"] = {"veranstaltung": v["id"], "aktiv": bool(aktiv and aktiv["id"] == v["id"]),
+                           "neue_angaben": int(ev.get("karte", {}).get("version", 0)) > int(v.get("karte_version") or 0)} if v else None
+        return {"events": events, "stand": self.e("plattform_events_stand"), "start_offen": self.e("plattform_start_offen")}
+
+    def plattform_event_starten(self, event_id: str) -> dict:
+        """Ein Knopfdruck: Veranstaltung mit der Fotokarte des Kunden anlegen (oder aktualisieren) und aktivieren.
+        Funktioniert mit der gespeicherten Liste auch ohne Internet; der Start wird der Webseite gemeldet bzw. nachgeholt."""
+        ev = next((e for e in self.plattform_events()["events"] if e["id"] == event_id), None)
+        if not ev:
+            raise FotoboxFehler("event_unbekannt", "Event nicht in der Liste – bitte «Aktualisieren»")
+        k = ev.get("karte") or {}
+        rahmen = k.get("rahmen") if k.get("rahmen") in bild.RAHMEN else "klassisch"
+        thema = k.get("thema") if k.get("thema") in THEMEN else self.e("thema")
+        anlass = str(k.get("anlass_titel") or "")[:40]
+        namen = str(k.get("zeile1") or ev.get("name") or "")[:80]
+        datum_text = str(k.get("zeile2") or "")[:80]
+        with self._lock:
+            if self._aktiv or self._aufnahme_laeuft:
+                raise FotoboxFehler("sitzung_laeuft", "Bitte warten, bis die laufende Gästesitzung beendet ist")
+            v = self.store.veranstaltung_von_event(event_id)
+            if v:
+                self.store.aendere_veranstaltung(v["id"], anlass, namen, datum_text, thema)
+                self.store.aktiviere_veranstaltung(v["id"])
+            else:
+                v = self.store.neue_veranstaltung(anlass, namen, datum_text, thema, aktiv=True,
+                                                  auftragsnummer=str(ev.get("auftragsnummer") or "")[:30],
+                                                  plattform_event_id=event_id)
+            self.store.setze_karte(v["id"], rahmen, "", "", bool(k.get("zeile2_aus")))
+            self.store.setze_karte_version(v["id"], int(k.get("version") or 0))
+        log.info("Event von der Webseite gestartet: %s (%s) → Veranstaltung %s", ev.get("name"), event_id, v["id"])
+        self.store.setze_einstellung("plattform_start_offen", event_id)
+        gemeldet = self._start_nachholen()
+        return {"veranstaltung": self.store.veranstaltung(v["id"]), "webseite_gemeldet": gemeldet}
+
+    def _start_nachholen(self) -> bool:
+        """Offenen Start an die Webseite melden. True = gemeldet (oder nichts offen)."""
+        offen = self.e("plattform_start_offen")
+        if not offen:
+            return True
+        try:
+            self._plattform_galerie().event_starten(offen)
+        except (GalerieFehler, FotoboxFehler) as e:
+            log.warning("Start von Event %s noch nicht gemeldet: %s", offen, e)
+            return False
+        if self.e("plattform_start_offen") == offen:
+            self.store.setze_einstellung("plattform_start_offen", "")
+        log.info("Webseite: Event %s ist aktiv", offen)
+        return True
 
     # ---------- Papierrolle ----------
     def rolle(self) -> dict:

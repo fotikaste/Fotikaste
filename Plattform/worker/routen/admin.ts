@@ -17,7 +17,7 @@ import { aktualisiereWebseite, inhalteSeite, loescheFaq, speichereFakten, speich
 import { formFehler, formular, MELDUNGEN, rappenAus, zurueck } from "../admin/layout";
 import { uebersicht } from "../admin/seite";
 import { anlageErfassen, aufwandSpeichern, ausgabeErfassen, csvExport, eintragLoeschen, finanzenSeite, fixkostenErfassen, zahlungErfassen, zahlungLoeschen } from "../admin/finanzen";
-import { adminFoto, eventAnlegen, eventDetail, eventGeraet, eventStatus, eventsSeite, geraetAnlegen, geraeteSeite, geraetToken, geraetWiderrufen } from "../admin/fotobox";
+import { adminFoto, eventAnlegen, eventDetail, eventGeraet, eventKarte, eventStatus, eventsSeite, geraetAnlegen, geraeteSeite, geraetToken, geraetWiderrufen } from "../admin/fotobox";
 
 type Seite = (env: Env, u: AdminUser, url: URL) => Promise<string | null>;
 type Aktion = (env: Env, u: AdminUser, form: Map<string, string>, teile: string[], url: URL) => Promise<Fehler | Record<string, unknown>>;
@@ -77,6 +77,7 @@ const AKTIONEN: [RegExp, Permission, Aktion, (t: string[], f: Map<string, string
   [/^\/admin\/events$/, "devices:manage", async (e, u, f) => { const r = await eventAnlegen(e, u, f); if ("id" in r) f.set("_neu", r.id); return r; }, (_t, f) => (f.get("_neu") ? `/admin/events/${f.get("_neu")}` : "/admin/events"), "gespeichert"],
   [/^\/admin\/events\/([0-9a-f]{32})\/(aktivieren|schliessen|archivieren)$/, "devices:manage", (e, u, _f, t) => eventStatus(e, u, t[0]!, ({ aktivieren: "active", schliessen: "closed", archivieren: "archived" } as const)[t[1] as "aktivieren" | "schliessen" | "archivieren"]), (t) => `/admin/events/${t[0]}`, "gespeichert"],
   [/^\/admin\/events\/([0-9a-f]{32})\/geraet$/, "devices:manage", (e, u, f, t) => eventGeraet(e, u, t[0]!, f.get("geraet") ?? ""), (t) => `/admin/events/${t[0]}`, "gespeichert"],
+  [/^\/admin\/events\/([0-9a-f]{32})\/karte$/, "devices:manage", (e, u, f, t) => eventKarte(e, u, t[0]!, f), (t) => `/admin/events/${t[0]}`, "gespeichert"],
   [/^\/admin\/inhalte\/aktualisieren$/, "content:write", (e, u) => aktualisiereWebseite(e, u), () => "/admin/inhalte", "aktualisierung"],
 ];
 

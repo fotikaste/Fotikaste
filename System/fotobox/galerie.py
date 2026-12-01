@@ -264,6 +264,16 @@ class PlattformGalerie(Galerie):
         self._status_zeit = time.monotonic()
         return self._status
 
+    def events(self) -> list[dict]:
+        """Kommende Events dieser Fotobox mit der Fotokarte des Kunden (Text, Rahmen, Farben, Anlass)."""
+        _, antwort = self._anfrage("GET", "/events", zeitlimit=15)
+        return [e for e in antwort.get("events", []) if isinstance(e, dict) and e.get("id")]
+
+    def event_starten(self, event_id: str) -> None:
+        """Der Webseite melden: Diese Fotobox läuft jetzt für dieses Event (dort wird es aktiv)."""
+        self._anfrage("POST", f"/events/{event_id}/start", json_daten={}, zeitlimit=15)
+        self._status = None   # Verbindungsstatus neu holen (aktives Event hat sich geändert)
+
     def neuer_schluessel(self, veranstaltung_id: str) -> str:
         # «<Event der Plattform>/<Gäste-Link>». Vorrang hat das Event, mit dem die Veranstaltung verknüpft ist
         # (so landen Fotos nie in einem fremden Event, auch wenn später ein anderes aktiv ist).

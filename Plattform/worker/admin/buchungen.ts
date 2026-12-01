@@ -7,6 +7,7 @@ import { belegungDerBuchung, datumCh, waehleSlots, ZAHLUNG_TEXT, type Fehler } f
 import { zufallsId } from "../lib/id";
 import { mailEinreihen } from "../lib/mail";
 import { chf } from "../lib/preis";
+import { aenderbarBis } from "../lib/karte";
 import { eventBeimBestaetigen } from "./fotobox";
 
 export interface BuchungZeile {
@@ -80,7 +81,7 @@ export async function bestaetige(env: Env, u: AdminUser, id: string, fahrtRappen
     mit("INSERT INTO booking_history (booking_id, actor, field, old_value, new_value) SELECT ?99, ?1, 'status', 'request', 'confirmed'", [u.email]),
     mailEinreihen(env, {
       dedupeKey: `buchung:${id}:bestaetigt`, to: b.contact_email, subject: `Buchungsbestätigung ${b.number} – ${brand.name}`,
-      text: `Guten Tag ${b.contact_name}\n\nIhre Anfrage ${b.number} für den ${datumCh(b.event_day)} ist bestätigt.\nTotal: ${chf(total)}\n\n${ZAHLUNG_TEXT}\nDetails im Kundenkonto: ${origin}/konto\n\nFreundliche Grüsse\n${brand.name}`,
+      text: `Guten Tag ${b.contact_name}\n\nIhre Anfrage ${b.number} für den ${datumCh(b.event_day)} ist bestätigt.\nTotal: ${chf(total)}\n\n${ZAHLUNG_TEXT}\nDetails im Kundenkonto: ${origin}/konto\n\nIhre Fotokarte: Im Kundenkonto wählen Sie Text, Rahmen und Farben der gedruckten Fotos – bis ${datumCh(aenderbarBis(b.event_day))}. Danach richten wir alles für Ihren Anlass ein.\n\nFreundliche Grüsse\n${brand.name}`,
     }, "EXISTS (SELECT 1 FROM bookings WHERE id = ?6 AND status = 'request')", id),
     env.DB.prepare("UPDATE bookings SET status = 'confirmed', total_rappen = ?2, price_final = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND status = 'request'").bind(id, total),
   );

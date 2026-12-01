@@ -2,7 +2,16 @@
 
 Ehrlich geführt: «erledigt» heisst umgesetzt **und** geprüft. Neueste Einträge oben.
 
-## 2026-11-30 – Event entsteht beim Bestätigen (nur lokal, nicht veröffentlicht)
+## 2026-12-01 – Fotokarte: Kunde gestaltet, Fotobox startet per Knopfdruck (nur lokal, nicht veröffentlicht)
+- Migration `0009_fotokarte.sql`: Event bekommt Anlass, Zeile 1/2, Zeile 2 aus, Rahmen, Farben, Version, wer/wann geändert.
+- `tools/kartenvorschau.py` erzeugt aus der Fotobox-Software `src/data/karte-optionen.json` und 27 Vorschaubilder (`public/karten/`); ein Fotobox-Test prüft, dass die Listen übereinstimmen.
+- Kundenkonto: Formular «Ihre Fotokarte» (Anlass schlägt Rahmen/Farben vor), änderbar bis 2 Tage vor dem Event und solange die Fotobox nicht gestartet hat; danach nur noch Anzeige. Bestätigungsmail weist darauf hin.
+- Admin: Fotokarte im Event ansehen und jederzeit ändern (Stand «vom Kunden» / «durch uns»).
+- Geräte-API: `GET /events` (kommende Events mit fertiger Karte), `POST /events/<id>/start` (aktiv, vorheriges abgeschlossen).
+- Fotobox: Liste «Events von der Webseite» (gespeichert, auch offline), «Starten» legt die Veranstaltung mit allen Angaben an und aktiviert sie; Start wird gemeldet bzw. nachgeholt; «Neue Angaben übernehmen», wenn der Kunde danach noch ändert.
+- Geprüft: Vitest 134/134, Playwright 74/74, Fotobox 142/142; lokal Ende-zu-Ende: Kunde wählt Hochzeit/Blütenranke → Fotobox «Starten» → Veranstaltung «Hochzeit · Anna & Tom», Rahmen Blütenranke, Ordner mit Auftragsnummer; Event auf der Webseite aktiv.
+
+## 2026-11-30 – Event entsteht beim Bestätigen (veröffentlicht 30.11.)
 - «Anfrage bestätigen» legt im selben atomaren `batch()` das Galerie-Event an (Status «geplant», Name = Firma oder Kontaktname, Eventtag, Löschdatum). Genau eine aktive Fotobox → gleich zugewiesen; sonst Auswahl direkt in der Buchung.
 - Buchungsseite zeigt das Event mit Knopf «Aktivieren (Uploads an)». Aktivieren schliesst ein bisher aktives Event derselben Fotobox ab (statt Fehlermeldung); offline entstandene Fotos dürfen dort weiter ankommen.
 - Termin verschieben zieht ein geplantes Event mit; Storno entfernt ein geplantes Event ohne Fotos.

@@ -52,7 +52,10 @@ STANDARD_EINSTELLUNGEN = {
     "plattform_token": "",             # Geräte-Token aus dem Plattform-Admin (geheim, nie an den Browser)
     "plattform_event_id": "",          # zuletzt bekanntes aktives Event (für Fotos, die offline entstehen)
     "plattform_event_name": "",
-    "galerie_alle_fotos": True,        # Plattform: jedes Foto hochladen (Kundenkonto des Veranstalters), nicht nur «Aufs Handy»
+    "galerie_alle_fotos": True,
+    "plattform_events": "[]",          # zuletzt geholte kommende Events (JSON) – damit «Starten» am Anlass auch offline geht
+    "plattform_events_stand": "",      # wann die Liste zuletzt geholt wurde
+    "plattform_start_offen": "",       # Start noch nicht an die Webseite gemeldet (ohne Internet) → wird nachgeholt        # Plattform: jedes Foto hochladen (Kundenkonto des Veranstalters), nicht nur «Aufs Handy»
     # Cloudflare R2 – Werte aus dem Cloudflare-Dashboard (Geheimnis nie anzeigen/zurückgeben!)
     "r2_konto_id": "",
     "r2_bucket": "",
@@ -166,6 +169,9 @@ class Store:
         for spalte in ("auftragsnummer", "plattform_event_id", "ordner"):
             if spalte not in spalten:
                 self._q(f"ALTER TABLE veranstaltungen ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
+        # Version der Fotokarte von der Webseite, die zuletzt übernommen wurde (2026-12-01)
+        if "karte_version" not in spalten:
+            self._q("ALTER TABLE veranstaltungen ADD COLUMN karte_version INTEGER NOT NULL DEFAULT 0")
         if "original" not in {r["name"] for r in self._q("PRAGMA table_info(uploads)")}:
             # Foto ohne Rahmen zum Upload (nur Plattform); leer = nur die Postkarte
             self._q("ALTER TABLE uploads ADD COLUMN original TEXT NOT NULL DEFAULT ''")
@@ -230,6 +236,14 @@ class Store:
                     (vid, anlass, namen, datum_text, jetzt(), int(aktiv), thema or self.einstellung("thema"),
                      auftragsnummer, plattform_event_id, ordner))
         return self.veranstaltung(vid)
+
+    def veranstaltung_von_event(self, plattform_event_id):
+        row = self._q("SELECT * FROM veranstaltungen WHERE plattform_event_id=? AND plattform_event_id != '' "
+                      "AND bilder_status='vorhanden' ORDER BY erstellt DESC LIMIT 1", (plattform_event_id,)).fetchone()
+        return self._mit_thema(dict(row)) if row else None
+
+    def setze_karte_version(self, vid, version):
+        self._q("UPDATE veranstaltungen SET karte_version=? WHERE id=?", (int(version), vid))
 
     def verknuepfe_veranstaltung(self, vid, auftragsnummer, plattform_event_id):
         """Auftragsnummer/Plattform-Event nachträglich setzen. Der Ordner bleibt (Dateien nie verschieben)."""

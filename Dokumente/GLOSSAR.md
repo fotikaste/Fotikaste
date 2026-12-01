@@ -82,3 +82,4 @@
 | **Auftragsnummer** | Nummer der Buchung auf der Webseite | FK-2026-0012; steht im Namen des Fotobox-Ordners |
 | **Magic Link** | Einmal-Anmeldelink per E-Mail statt Passwort (15 Minuten gültig) | Kunde öffnet damit sein Kundenkonto und sieht die Fotos |
 | **Kundenkonto** | Bereich der Webseite, in dem der Kunde seine Buchungen und Event-Fotos sieht | fotikaste.ch/konto |
+| **Fotokarte** | Was auf die gedruckten Fotos kommt: Text, Rahmen, Farben – vom Kunden im Kundenkonto gewählt | Fotobox übernimmt sie mit «Starten» |

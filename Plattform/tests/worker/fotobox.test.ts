@@ -247,3 +247,74 @@ describe("Veranstalter, Archivieren, Aufbewahrung", () => {
     expect((await handle(new Request(`${BASE}/f/${gast}`), await makeEnv())).status).toBe(410);
   });
 });
+
+describe("Fotokarte: Kunde gestaltet, Fotobox übernimmt per Knopfdruck", () => {
+  const d = () => db();
+  /** Kunde + bestätigte Buchung + Event (wie nach «Bestätigen») → Cookie, Buchungsnummer, Event-ID */
+  async function kundeMitEvent(tag: string, geraetId: string) {
+    const c = await d();
+    const kunde = randomBytes(16).toString("hex"), buchung = randomBytes(16).toString("hex"), nummer = `FK-K-${kunde.slice(0, 8)}`;
+    const ev = randomBytes(16).toString("hex");
+    await c.batch([
+      c.prepare("INSERT INTO customers (id, email, name) VALUES (?1, ?2, 'Karte Kunde')").bind(kunde, `k.${kunde}@example.ch`),
+      c.prepare(`INSERT INTO bookings (id, number, status, customer_id, contact_name, contact_phone, contact_email, package_slug, event_day, start_day, end_day, delivery, total_rappen, terms_version)
+                 VALUES (?1, ?2, 'confirmed', ?3, 'Karte Kunde', '+41 79 000 00 00', 'k@example.ch', 'premium', ?4, ?4, ?4, 0, 45000, 'T')`).bind(buchung, nummer, kunde, tag),
+      c.prepare("INSERT INTO events (id, booking_id, device_id, name, event_day, retention_until, karte_zeile1) VALUES (?1, ?2, ?3, 'Karte Kunde', ?4, ?4, 'Karte Kunde')").bind(ev, buchung, geraetId, tag),
+    ]);
+    const t = randomBytes(32).toString("hex");
+    await c.prepare("INSERT INTO sessions (session_hash, customer_id, expires_at) VALUES (?1, ?2, '2099-01-01T00:00:00Z')").bind(sha(t), kunde).run();
+    return { cookie: `fk_sitzung=${t}`, nummer, ev };
+  }
+  const konto = async (cookie: string) => (await (await handle(new Request(`${BASE}/api/konto/buchungen`, { headers: { Cookie: cookie } }), await makeEnv())).json()) as { buchungen: { karte: Record<string, unknown> | null }[] };
+  const speichere = async (cookie: string, body: Record<string, unknown>) => handle(new Request(`${BASE}/api/konto/karte`, {
+    method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", Origin: BASE, Cookie: cookie } }), await makeEnv());
+  const KARTE = { anlass: "hochzeit", zeile1: "Lea & Noah", zeile2: "", zeile2_aus: false, rahmen: "bluetenranke", thema: "elegant" };
+
+  it("Kunde sieht Standard, speichert gültige Karte; falsche Werte, fremde Buchung und Frist werden abgelehnt", async () => {
+    const box4 = await neuesGeraet("Box Karte");
+    const k = await kundeMitEvent("2027-06-14", box4.id);
+    const vorher = (await konto(k.cookie)).buchungen[0]!.karte!;
+    expect(vorher).toMatchObject({ zeile1: "Karte Kunde", zeile2: "14. Juni 2027", rahmen: "klassisch", aenderbar: true, aenderbar_bis: "2027-06-12" });
+    expect((await speichere(k.cookie, { buchung: k.nummer, ...KARTE })).status).toBe(200);
+    expect((await konto(k.cookie)).buchungen[0]!.karte).toMatchObject({ anlass_titel: "Hochzeit", zeile1: "Lea & Noah", rahmen: "bluetenranke", geaendert_von: "kunde" });
+    expect((await speichere(k.cookie, { buchung: k.nummer, ...KARTE, rahmen: "gibtsnicht" })).status).toBe(400);
+    expect((await speichere(k.cookie, { buchung: k.nummer, ...KARTE, zeile1: "" })).status).toBe(400);
+    const fremd = await kundeMitEvent("2027-06-15", box4.id);
+    expect((await speichere(fremd.cookie, { buchung: k.nummer, ...KARTE })).status).toBe(404);
+    expect((await speichere("fk_sitzung=" + "0".repeat(64), { buchung: k.nummer, ...KARTE })).status).toBe(401);
+    // Frist: Event morgen → nicht mehr änderbar (2 Tage vorher)
+    const knapp = await kundeMitEvent(plusTageTest(1), box4.id);
+    expect((await konto(knapp.cookie)).buchungen[0]!.karte).toMatchObject({ aenderbar: false });
+    expect((await speichere(knapp.cookie, { buchung: knapp.nummer, ...KARTE })).status).toBe(409);
+    // Inhaber darf jederzeit
+    expect((await admin(`/admin/events/${knapp.ev}/karte`, { anlass: "party", zeile1: "Firmenfest", zeile2: "", rahmen: "konfetti", thema: "minimal" })).status).toBe(303);
+    expect((await konto(knapp.cookie)).buchungen[0]!.karte).toMatchObject({ zeile1: "Firmenfest", rahmen: "konfetti", geaendert_von: "inhaber" });
+    expect(await (await admin(`/admin/events/${knapp.ev}`)).text()).toContain("Fotokarte");
+  });
+
+  it("Fotobox holt kommende Events mit Karte und startet eines (vorheriges wird abgeschlossen)", async () => {
+    const box5 = await neuesGeraet("Box Start");
+    const a = await kundeMitEvent("2027-07-01", box5.id);
+    const b = await kundeMitEvent("2027-07-08", box5.id);
+    await speichere(a.cookie, { buchung: a.nummer, ...KARTE });
+    const liste = (await (await geraet(box5.token, "/events")).json()) as { events: { id: string; auftragsnummer: string; karte: { zeile1: string; version: number } }[] };
+    expect(liste.events.map((e) => e.id)).toEqual([a.ev, b.ev]);
+    expect(liste.events[0]).toMatchObject({ auftragsnummer: a.nummer, karte: { zeile1: "Lea & Noah", version: 1 } });
+    expect((await geraet(box5.token, `/events/${a.ev}/start`, { json: {} })).status).toBe(200);
+    expect((await geraet(box5.token, `/events/${b.ev}/start`, { json: {} })).status).toBe(200);
+    const st = async (id: string) => (await (await d()).prepare("SELECT status FROM events WHERE id = ?1").bind(id).first<{ status: string }>())?.status;
+    expect([await st(a.ev), await st(b.ev)]).toEqual(["closed", "active"]);
+    // Kunde kann nach dem Start nicht mehr ändern
+    expect((await speichere(b.cookie, { buchung: b.nummer, ...KARTE })).status).toBe(409);
+    // fremde Fotobox: weder sehen noch starten
+    const fremd = await neuesGeraet("Box Fremd Start");
+    expect(((await (await geraet(fremd.token, "/events")).json()) as { events: unknown[] }).events).toEqual([]);
+    expect((await geraet(fremd.token, `/events/${a.ev}/start`, { json: {} })).status).toBe(404);
+  });
+});
+
+/** heute (Europe/Zurich) + n Tage */
+function plusTageTest(n: number): string {
+  const heute = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Date(Date.parse(`${heute}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}

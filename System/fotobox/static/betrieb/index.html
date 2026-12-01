@@ -135,6 +135,14 @@ label.haken input{width:auto}
         <div id="geraete"></div>
       </section>
 
+      <section class="karte voll" id="web-events" hidden>
+        <h2>Events von der Webseite</h2>
+        <p class="hinweis">Text, Rahmen und Farben hat der Kunde im Kundenkonto gewählt. «Starten» übernimmt alles und aktiviert das Event – hier und auf der Webseite.</p>
+        <div class="tabelle"><table><thead><tr><th>Datum</th><th>Auftrag</th><th>Karte</th><th>Rahmen</th><th></th></tr></thead>
+        <tbody id="web-events-liste"></tbody></table></div>
+        <p class="hinweis"><span id="web-events-stand"></span> <button type="button" id="web-events-holen">Aktualisieren</button></p>
+      </section>
+
       <section class="karte voll">
         <h2>Aktive Veranstaltung</h2>
         <form class="formular" id="f-veranstaltung">
@@ -359,8 +367,52 @@ function eingabe(text, {verdeckt = false, zahlen = false, vorgabe = ''} = {}) {
   });
 }
 
+// Events von der Webseite: gespeicherte Liste (funktioniert auch ohne Internet)
+let rahmenTitel = {};
+function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ''; }
+function zeigeWebEvents(w, plattformAn) {
+  $('#web-events').hidden = !plattformAn;
+  if (!plattformAn) return;
+  setzeHtml('#web-events-liste', w.events.length ? w.events.map((ev) => {
+    const k = ev.karte || {}, l = ev.lokal;
+    const text = k.rahmen === 'nur_foto' ? '<small>nur Foto, ohne Text</small>' : `<b>${esc(k.zeile1)}</b>${k.zeile2_aus ? '' : `<br><small>${esc(k.zeile2)}</small>`}`;
+    const knopf = l && l.aktiv && !l.neue_angaben ? '<span class="marke m-erfolgreich">läuft</span>'
+      : `<button class="primaer" data-web-start="${esc(ev.id)}">${l && l.neue_angaben ? 'Neue Angaben übernehmen' : 'Starten'}</button>`;
+    return `<tr><td>${datumKurz(ev.tag)}</td><td>${esc(ev.auftragsnummer || '–')}<br><small>${esc(k.anlass_titel || ev.name)}</small></td>
+      <td>${text}${k.geaendert_von === 'kunde' ? '<br><small>vom Kunden gewählt</small>' : ''}</td>
+      <td>${esc(rahmenTitel[k.rahmen] || k.rahmen)}</td><td>${knopf}</td></tr>`;
+  }).join('') : '<tr><td colspan="5"><small>Keine kommenden Events für diese Fotobox.</small></td></tr>');
+  $('#web-events-stand').textContent = (w.stand ? `Stand: ${datumKurz(w.stand.slice(0, 10))} ${w.stand.slice(11, 16)}` : 'Noch nie geholt')
+    + (w.start_offen ? ' · Start wird der Webseite gemeldet, sobald Internet da ist' : '');
+}
+async function ladeWebEvents(plattformAn, hintergrund) {
+  if (!plattformAn) return zeigeWebEvents({events: []}, false);
+  try { zeigeWebEvents(await api('/api/betrieb/plattform/events', undefined, hintergrund), true); } catch (err) { /* Anzeige bleibt */ }
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-web-start]');
+  if (b) {
+    b.disabled = true;
+    try {
+      const r = await api(`/api/betrieb/plattform/events/${b.dataset.webStart}/starten`, {});
+      formularGeladen = false;
+      meldung(`Gestartet: ${r.veranstaltung.anlass} ${r.veranstaltung.namen}` + (r.webseite_gemeldet ? '' : ' (Webseite wird informiert, sobald Internet da ist)'));
+    } catch (err) { meldung(err.text || 'Starten nicht möglich'); }
+    b.disabled = false;
+    laden();
+  }
+  if (e.target.id === 'web-events-holen') {
+    e.target.disabled = true;
+    try { zeigeWebEvents(await api('/api/betrieb/plattform/events/aktualisieren', {}), true); meldung('Liste aktualisiert'); }
+    catch (err) { meldung(err.text || 'Webseite nicht erreichbar'); }
+    e.target.disabled = false;
+  }
+});
+
 async function laden(hintergrund = false) {
   const d = await api('/api/betrieb/status', undefined, hintergrund);
+  rahmenTitel = Object.fromEntries(d.rahmen.map((r) => [r.id, r.titel]));
+  ladeWebEvents(d.einstellungen.galerie_anbieter === 'plattform', hintergrund);
   $('#app').hidden = false;
   $('#pin-warnung').hidden = !d.standard_pin;
   const zielwahl = $('#export-ziel');

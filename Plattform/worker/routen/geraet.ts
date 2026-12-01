@@ -7,6 +7,9 @@ import { einstellungen } from "../lib/buchung";
 import { leseAnmeldung, ladeHoch, meldeAn, verlangeGeraet } from "../lib/fotos";
 import { fehler, json } from "../lib/http";
 import { begrenze } from "../lib/ratelimit";
+import { protokolliere } from "../lib/audit";
+import { heuteZurich, plusTage } from "../lib/datum";
+import { type EventKarteZeile, KARTE_SPALTEN, karteFertig } from "../lib/karte";
 
 const zahl = (s: Record<string, unknown>, k: string, std: number) => (typeof s[k] === "number" ? (s[k] as number) : std);
 
@@ -32,6 +35,34 @@ export async function geraeteRoute(request: Request, env: Env, pfad: string): Pr
       galerie_tage: zahl(s, "gallery_retention_days", 30),
       serverzeit: new Date().toISOString(),
     });
+  }
+
+  // Kommende Events dieser Fotobox mit fertiger Fotokarte – die Fotobox speichert die Liste (funktioniert am Anlass auch offline)
+  if (pfad === "/api/device/v1/events" && m === "GET") {
+    const r = await env.DB.prepare(
+      `SELECT ${KARTE_SPALTEN}, b.number AS auftragsnummer FROM events e LEFT JOIN bookings b ON b.id = e.booking_id
+       WHERE e.device_id = ?1 AND e.status != 'archived' AND e.event_day >= ?2 ORDER BY e.event_day, e.created_at LIMIT 30`,
+    ).bind(g.deviceId, plusTage(heuteZurich(), -3)).all<EventKarteZeile & { auftragsnummer: string | null }>();
+    return json({
+      events: r.results.map((e) => ({ id: e.id, name: e.name, tag: e.event_day, status: e.status, auftragsnummer: e.auftragsnummer ?? "", karte: karteFertig(e) })),
+      serverzeit: new Date().toISOString(),
+    });
+  }
+
+  // «Starten» am Pi: dieses Event wird aktiv, ein bisher aktives derselben Fotobox abgeschlossen (die Fotobox meldet nur, was sie tut)
+  const start = pfad.match(/^\/api\/device\/v1\/events\/([0-9a-f]{32})\/start$/);
+  if (start && m === "POST") {
+    const ev = await env.DB.prepare("SELECT status FROM events WHERE id = ?1 AND device_id = ?2").bind(start[1], g.deviceId).first<{ status: string }>();
+    if (!ev) return fehler(404, "event", "Dieses Event ist dieser Fotobox nicht zugewiesen.");
+    if (ev.status === "archived") return fehler(410, "archiviert", "Dieses Event ist archiviert.");
+    if (ev.status !== "active") {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE events SET status = 'closed', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE device_id = ?1 AND status = 'active' AND id != ?2").bind(g.deviceId, start[1]),
+        env.DB.prepare("UPDATE events SET status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND device_id = ?2 AND status IN ('planned', 'closed')").bind(start[1], g.deviceId),
+      ]);
+      await protokolliere(env, `geraet:${g.name}`, "event.active", start[1]);
+    }
+    return json({ ok: true, status: "active" });
   }
 
   if (pfad === "/api/device/v1/heartbeat" && m === "POST") {

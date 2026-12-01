@@ -1,0 +1,146 @@
+{
+  "hinweis": "Automatisch erzeugt mit tools/kartenvorschau.py aus der Fotobox-Software – nicht von Hand ändern.",
+  "aenderbar_bis_tage_vorher": 2,
+  "rahmen": [
+    {
+      "id": "klassisch",
+      "titel": "Klassisch",
+      "text": "Schmaler Rand, Namen darunter",
+      "gruppe": "schlicht",
+      "farbwahl": true
+    },
+    {
+      "id": "sofortbild",
+      "titel": "Sofortbild",
+      "text": "Breiter Streifen unten, grosse Schrift",
+      "gruppe": "schlicht",
+      "farbwahl": true
+    },
+    {
+      "id": "passepartout",
+      "titel": "Passepartout",
+      "text": "Breiter Rand mit feiner Linie ums Foto",
+      "gruppe": "schlicht",
+      "farbwahl": true
+    },
+    {
+      "id": "randlos_band",
+      "titel": "Randlos mit Band",
+      "text": "Foto bis zum Rand, Namen im Band unten",
+      "gruppe": "schlicht",
+      "farbwahl": true
+    },
+    {
+      "id": "randlos_verlauf",
+      "titel": "Randlos mit Verlauf",
+      "text": "Ganzes Foto, Namen hell auf dunklem Verlauf",
+      "gruppe": "schlicht",
+      "farbwahl": true
+    },
+    {
+      "id": "nur_foto",
+      "titel": "Ohne Rahmen",
+      "text": "Nur das Foto, ganz ohne Text",
+      "gruppe": "schlicht",
+      "farbwahl": false
+    },
+    {
+      "id": "bluetenranke",
+      "titel": "Hochzeit · Blütenranke",
+      "text": "Zarte Zweige, Blüten und Goldlinie",
+      "gruppe": "motiv",
+      "farbwahl": false
+    },
+    {
+      "id": "konfetti",
+      "titel": "Party · Konfetti",
+      "text": "Bunte Konfetti auf dunklem Grund",
+      "gruppe": "motiv",
+      "farbwahl": false
+    },
+    {
+      "id": "geburtstag",
+      "titel": "Geburtstag · Ballons",
+      "text": "Fröhliche Ballons in den Ecken",
+      "gruppe": "motiv",
+      "farbwahl": false
+    },
+    {
+      "id": "sommerfrische",
+      "titel": "Sommer · Sonne & Palmen",
+      "text": "Sonne, Palmwedel und Wellen",
+      "gruppe": "motiv",
+      "farbwahl": false
+    },
+    {
+      "id": "winterzauber",
+      "titel": "Winter · Schneeflocken",
+      "text": "Schneeflocken auf Nachtblau",
+      "gruppe": "motiv",
+      "farbwahl": false
+    },
+    {
+      "id": "sternennacht",
+      "titel": "Silvester · Feuerwerk",
+      "text": "Goldenes Feuerwerk und Funkeln",
+      "gruppe": "motiv",
+      "farbwahl": false
+    }
+  ],
+  "themen": [
+    {
+      "id": "elegant",
+      "titel": "Elegant"
+    },
+    {
+      "id": "minimal",
+      "titel": "Minimalistisch"
+    },
+    {
+      "id": "sommer",
+      "titel": "Sommer"
+    },
+    {
+      "id": "winter",
+      "titel": "Winter"
+    }
+  ],
+  "anlaesse": [
+    {
+      "id": "hochzeit",
+      "titel": "Hochzeit",
+      "rahmen": "bluetenranke",
+      "thema": "elegant"
+    },
+    {
+      "id": "geburtstag",
+      "titel": "Geburtstag",
+      "rahmen": "geburtstag",
+      "thema": "sommer"
+    },
+    {
+      "id": "firmenanlass",
+      "titel": "Firmenanlass",
+      "rahmen": "klassisch",
+      "thema": "minimal"
+    },
+    {
+      "id": "party",
+      "titel": "Party",
+      "rahmen": "konfetti",
+      "thema": "elegant"
+    },
+    {
+      "id": "weihnachten",
+      "titel": "Weihnachtsfeier",
+      "rahmen": "winterzauber",
+      "thema": "winter"
+    },
+    {
+      "id": "andere",
+      "titel": "Anderer Anlass",
+      "rahmen": "klassisch",
+      "thema": "elegant"
+    }
+  ]
+}

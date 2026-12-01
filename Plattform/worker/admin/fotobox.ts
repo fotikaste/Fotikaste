@@ -8,6 +8,7 @@ import { protokolliere } from "../lib/audit";
 import { datumCh, einstellungen, type Fehler } from "../lib/buchung";
 import { istTag, plusTage } from "../lib/datum";
 import { loescheFotos, neuesGeraeteToken } from "../lib/fotos";
+import { aenderbarBis, datumLang, type EventKarteZeile, KARTE_OPTIONEN, karteFertig, leseKarte, speichereKarte } from "../lib/karte";
 import { esc } from "../lib/http";
 import { zufallsId } from "../lib/id";
 import { zaehle } from "../lib/usage";
@@ -111,9 +112,10 @@ export async function eventBeimBestaetigen(env: Env, b: { id: string; number: st
   const geraete = await env.DB.prepare("SELECT id FROM devices WHERE active = 1 LIMIT 2").all<{ id: string }>();
   const geraet = geraete.results.length === 1 ? geraete.results[0]!.id : null;
   const s = await einstellungen(env);
+  // Fotokarte startet mit dem Namen aus der Anfrage; der Kunde passt sie im Kundenkonto an (Rahmen/Farben: Standard der Spalten)
   return env.DB.prepare(
-    `INSERT INTO events (id, booking_id, device_id, name, event_day, retention_until)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM bookings WHERE id = ?2 AND status = 'request')
+    `INSERT INTO events (id, booking_id, device_id, name, event_day, retention_until, karte_zeile1)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?4 WHERE EXISTS (SELECT 1 FROM bookings WHERE id = ?2 AND status = 'request')
        AND NOT EXISTS (SELECT 1 FROM events WHERE booking_id = ?2)`,
   ).bind(zufallsId(), b.id, geraet, eventNameAusBuchung(b), b.event_day, plusTage(b.event_day, Number(s.gallery_retention_days ?? 30)));
 }
@@ -136,6 +138,33 @@ export async function eventAnlegen(env: Env, u: AdminUser, form: Map<string, str
   return { id };
 }
 
+/** Fotokarte im Admin: zeigt, was der Kunde gewählt hat (und wann), und lässt den Inhaber jederzeit ändern. */
+function karteFormular(b: string, e: EventKarteZeile): string {
+  const k = karteFertig(e);
+  const opt = (liste: { id: string; titel: string }[], wahl: string, leer?: string) =>
+    (leer !== undefined ? `<option value="">${esc(leer)}</option>` : "") + liste.map((x) => `<option value="${esc(x.id)}"${x.id === wahl ? " selected" : ""}>${esc(x.titel)}</option>`).join("");
+  const stand = k.geaendert_at ? `zuletzt geändert ${esc(zeit(k.geaendert_at))} von ${k.geaendert_von === "kunde" ? "<b>Kunde</b>" : "dir"} (Version ${k.version})` : "noch nicht geändert (Standard)";
+  return `<h2>Fotokarte</h2>
+<p class="klein">Der Kunde kann bis ${esc(datumCh(aenderbarBis(e.event_day)))} im Kundenkonto ändern, du jederzeit. ${stand}. Die Fotobox übernimmt die Angaben mit «Starten».</p>
+<form method="post" action="${b}/karte"><div class="felder">
+  <div><label for="ka">Anlass</label><select id="ka" name="anlass">${opt(KARTE_OPTIONEN.anlaesse, e.anlass, "– offen –")}</select></div>
+  <div><label for="k1">Zeile 1</label><input id="k1" name="zeile1" maxlength="60" value="${esc(e.karte_zeile1 || e.name)}"></div>
+  <div><label for="k2">Zeile 2 (leer = ${esc(datumLang(e.event_day))})</label><input id="k2" name="zeile2" maxlength="60" value="${esc(e.karte_zeile2)}"></div>
+  <div><label><input type="checkbox" name="zeile2_aus"${e.karte_zeile2_aus ? " checked" : ""}> Zeile 2 weglassen</label></div>
+  <div><label for="kr">Rahmen</label><select id="kr" name="rahmen">${opt(KARTE_OPTIONEN.rahmen, k.rahmen)}</select></div>
+  <div><label for="kt">Farben</label><select id="kt" name="thema">${opt(KARTE_OPTIONEN.themen, k.thema)}</select></div>
+  <div style="align-self:end"><button>Fotokarte speichern</button></div></div></form>
+<p><img src="/karten/${esc(KARTE_OPTIONEN.rahmen.find((r) => r.id === k.rahmen)?.farbwahl ? `${k.rahmen}-${k.thema}` : k.rahmen)}.jpg" alt="Beispiel des gewählten Rahmens" width="300" height="200" style="border:1px solid var(--line)"></p>`;
+}
+
+export async function eventKarte(env: Env, u: AdminUser, id: string, form: Map<string, string>): Promise<{ ok: true } | Fehler> {
+  const k = leseKarte(Object.fromEntries(form));
+  if (typeof k === "string") return f(400, "karte", k);
+  if (!(await speichereKarte(env, id, k, u.email))) return f(404, "event", "Event nicht gefunden oder archiviert.");
+  await protokolliere(env, u.email, "event.karte", id, { ...k });
+  return { ok: true };
+}
+
 export async function eventDetail(env: Env, u: AdminUser, id: string, url: URL): Promise<string | null> {
   const e = await env.DB.prepare("SELECT e.*, b.number, b.id AS bid FROM events e LEFT JOIN bookings b ON b.id = e.booking_id WHERE e.id = ?1").bind(id).first<Record<string, string | null>>();
   if (!e) return null;
@@ -149,6 +178,7 @@ export async function eventDetail(env: Env, u: AdminUser, id: string, url: URL):
 <form method="post" action="${b}/geraet"><div class="felder"><div><label for="eg">Fotobox</label><select id="eg" name="geraet">${await geraeteOptionen(env, e.device_id ?? null)}</select></div><div style="align-self:end"><button>Zuweisen</button></div></div></form>
 <div>${st === "planned" || st === "closed" ? knopf("aktivieren", "Aktivieren (Uploads an)", "haupt") : ""}${st === "active" ? knopf("schliessen", "Abschliessen (keine neuen Fotos)") : ""}${st !== "archived" ? knopf("archivieren", "Archivieren und alle Fotos löschen", "gefahr") : ""}</div>
 <p class="klein">Aktiv: Die zugewiesene Fotobox lädt Fotos in dieses Event. Fotos, die offline entstanden sind, dürfen auch nach dem Abschliessen noch ankommen. Archivieren löscht alle Fotos endgültig.</p>
+${st !== "archived" ? karteFormular(b, e as unknown as EventKarteZeile) : ""}
 <h2>Fotos (${fertig.length}${fotos.results.length > fertig.length ? `, ${fotos.results.length - fertig.length} unterwegs` : ""} · ${MB(groesse)})</h2>
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));gap:.5rem">${fertig.map((p) => `<a href="${b}/foto/${esc(p.id)}/web"><img src="${b}/foto/${esc(p.id)}/thumb" alt="Foto ${esc(zeit(p.taken_at))}" loading="lazy" style="width:100%;height:auto;border:1px solid var(--line)"></a>`).join("") || '<p class="klein">Noch keine Fotos.</p>'}</div>
 <p><a href="/admin/events">← Alle Events</a></p>`;

@@ -6,6 +6,7 @@ import type { Env } from "../env";
 import { brand } from "../../src/config/brand";
 import { fehler } from "./http";
 import { sha256, zufallsId } from "./id";
+import { aenderbarBis, datumLang, type EventKarteZeile, KARTE_SPALTEN, karteFertig, kundeDarfAendern, leseKarte, speichereKarte } from "./karte";
 import { mailEinreihen } from "./mail";
 import { zaehle } from "./usage";
 
@@ -103,9 +104,22 @@ export async function buchungenVon(env: Env, customerId: string) {
      JOIN photos p ON p.event_id = e.id AND p.status = 'ready'
      WHERE b.customer_id = ?1 AND e.status != 'archived' ORDER BY COALESCE(p.taken_at, p.created_at)`,
   ).bind(customerId).all<{ booking_id: string; name: string; retention_until: string; id: string; art: string }>();
+  const karten = await env.DB.prepare(
+    `SELECT e.booking_id, ${KARTE_SPALTEN} FROM events e JOIN bookings b ON b.id = e.booking_id
+     WHERE b.customer_id = ?1 AND b.status IN ('confirmed', 'completed') AND e.status != 'archived'`,
+  ).bind(customerId).all<EventKarteZeile & { booking_id: string }>();
+  const karteVon = (bid: string) => {
+    const e = karten.results.find((k) => k.booking_id === bid);
+    if (!e) return null;
+    const { version: _v, ...k } = karteFertig(e);
+    // Eingaben wie gespeichert (leer = Vorschlag) + was gedruckt wird
+    return { ...k, zeile1_eingabe: e.karte_zeile1, zeile2_eingabe: e.karte_zeile2, datum_vorschlag: datumLang(e.event_day),
+      aenderbar: kundeDarfAendern(e), aenderbar_bis: aenderbarBis(e.event_day) };
+  };
   return {
     kunde,
     buchungen: b.results.map(({ id, ...x }) => ({
+      karte: karteVon(id),
       galerie: (() => {
         const eigene = fotos.results.filter((f) => f.booking_id === id);
         // fotos = Postkarten (mit Rahmen), ohne_rahmen = dieselben Aufnahmen ohne Rahmen
@@ -119,4 +133,22 @@ export async function buchungenVon(env: Env, customerId: string) {
       bezahlt: bezahlt.results.find((z) => z.booking_id === id)?.summe ?? 0,
     })),
   };
+}
+
+/** Fotokarte durch den Kunden speichern – nur eigene Buchung, nur vor der Frist und bevor die Fotobox gestartet hat. */
+export async function speichereKundenkarte(env: Env, customerId: string, o: Record<string, unknown>): Promise<{ ok: true } | { status: number; code: string; text: string }> {
+  const nummer = typeof o.buchung === "string" ? o.buchung : "";
+  const e = await env.DB.prepare(
+    `SELECT e.id, e.event_day, e.status FROM events e JOIN bookings b ON b.id = e.booking_id
+     WHERE b.number = ?1 AND b.customer_id = ?2 AND b.status IN ('confirmed', 'completed') AND e.status != 'archived'`,
+  ).bind(nummer, customerId).first<{ id: string; event_day: string; status: string }>();
+  if (!e) return { status: 404, code: "nicht_gefunden", text: "Zu dieser Buchung gibt es (noch) keine Fotokarte." };
+  if (!kundeDarfAendern(e)) return { status: 409, code: "frist", text: "Die Fotokarte kann nicht mehr geändert werden. Bitte kontaktieren Sie uns." };
+  const k = leseKarte(o);
+  if (typeof k === "string") return { status: 400, code: "karte", text: k };
+  // Frist auch in der Datenbank prüfen (falls sich zwischen Lesen und Schreiben etwas geändert hat)
+  if (!(await speichereKarte(env, e.id, k, "kunde", "status = 'planned'"))) return { status: 409, code: "frist", text: "Die Fotokarte kann nicht mehr geändert werden." };
+  await env.DB.prepare("INSERT INTO audit_log (actor, action, target, details) VALUES (?1, 'event.karte', ?2, ?3)")
+    .bind(`kunde:${customerId}`, e.id, JSON.stringify(k)).run();
+  return { ok: true };
 }
